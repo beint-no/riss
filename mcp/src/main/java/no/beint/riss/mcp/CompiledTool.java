@@ -11,8 +11,11 @@ import java.util.stream.Collectors;
 final class CompiledTool {
     final Map<String, Object> definition;
     final String name;
-    private final String method;
-    private final String path;
+    final String method;
+    final String path;
+    final List<String> tags;
+    final String title;
+    final String description;
     private final String bodyType;
     private final List<Object> parameters;
     private final Map<String, Object> bodyParts;
@@ -21,11 +24,16 @@ final class CompiledTool {
         var compiled = Json.object(data);
         definition = Json.object(compiled.get("tool"));
         name = Json.string(definition.get("name"));
+        title = definition.get("title") instanceof String value ? value : "";
+        description = definition.get("description") instanceof String value ? value : "";
         method = Json.string(compiled.get("method"));
         if (!List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS").contains(method))
             throw new IllegalArgumentException("Invalid catalog method");
         path = Json.string(compiled.get("path"));
         McpCompiler.validatePath(path);
+        tags = compiled.get("tags") instanceof List<?> raw
+                ? raw.stream().filter(String.class::isInstance).map(String.class::cast).toList()
+                : List.of();
         bodyType = Json.string(compiled.get("bodyType"));
         parameters = Json.list(compiled.get("parameters"));
         bodyParts = Json.objectOrEmpty(compiled.get("bodyParts"));
