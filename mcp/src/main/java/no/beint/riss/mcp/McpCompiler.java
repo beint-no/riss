@@ -64,6 +64,8 @@ public final class McpCompiler {
         var info = Json.object(document.get("info"));
         var catalog = Json.map("format", 1, "name", info.getOrDefault("title", "API"),
                 "version", info.getOrDefault("version", "1"), "tools", new ArrayList<>(tools.values()));
+        var catalogTags = catalogTags(document);
+        if (!catalogTags.isEmpty()) catalog.put("tags", catalogTags);
         return new Result(Json.bytes(catalog), tools.size(), excluded);
     }
 
@@ -175,8 +177,35 @@ public final class McpCompiler {
                     Json.map("status", Json.map("type", "integer"), "result", resultSchema),
                     "required", List.of("status", "result")), definitions));
         }
-        return Json.map("tool", tool, "method", method.toUpperCase(Locale.ROOT), "path", path,
+        var entry = Json.map("tool", tool, "method", method.toUpperCase(Locale.ROOT), "path", path,
                 "parameters", bindings, "bodyType", bodyType, "bodyParts", bodyParts);
+        var tags = operationTags(operation);
+        if (!tags.isEmpty()) entry.put("tags", tags);
+        return entry;
+    }
+
+    private static List<String> operationTags(Map<String, Object> operation) {
+        if (!(operation.get("tags") instanceof List<?> raw)) return List.of();
+        var seen = new LinkedHashSet<String>();
+        for (var item : raw) {
+            if (item instanceof String tag && !tag.isBlank()) seen.add(tag.strip());
+        }
+        return List.copyOf(seen);
+    }
+
+    private static List<Map<String, Object>> catalogTags(Map<String, Object> document) {
+        if (!(document.get("tags") instanceof List<?> raw)) return List.of();
+        var seen = new LinkedHashSet<String>();
+        var result = new ArrayList<Map<String, Object>>();
+        for (var item : raw) {
+            if (!(item instanceof Map<?, ?>)) continue;
+            var tag = Json.object(item);
+            if (!(tag.get("name") instanceof String name) || name.isBlank() || !seen.add(name.strip())) continue;
+            var entry = Json.map("name", name.strip());
+            if (tag.get("description") instanceof String desc && !desc.isBlank()) entry.put("description", desc.strip());
+            result.add(entry);
+        }
+        return result;
     }
 
     static boolean allowedHeader(String name) {

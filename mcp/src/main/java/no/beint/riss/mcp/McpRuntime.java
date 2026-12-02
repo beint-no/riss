@@ -12,6 +12,8 @@ import java.util.Map;
 /** Thread-safe, stateless tools protocol engine. Tool discovery is encoded once at construction. */
 public final class McpRuntime {
     public static final List<String> PROTOCOL_VERSIONS = List.of("2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26");
+    /** Tool exposure mode: DIRECT lists every operation; DISCOVERY exposes compact search/describe/call tools. */
+    public enum Mode { DIRECT, DISCOVERY }
     /** Value-free output-validation diagnostics; instancePath is a JSON Pointer. */
     public record SchemaDiagnostic(String instancePath, String keyword, String expected, String actual) {}
 
@@ -20,7 +22,10 @@ public final class McpRuntime {
     private static final String VERSION_META = "io.modelcontextprotocol/protocolVersion";
     private static final byte[] CLOSE_OBJECT = new byte[]{'}'};
     private final Map<String, CompiledTool> tools;
-    private final byte[] toolList;
+    private final byte[] toolListCurrent;
+    private final byte[] toolListLegacy;
+    private final Mode mode;
+    private final McpDiscovery discovery;
     private final Map<String, Object> info;
     private final McpExecutor executor;
     private final int maxRequestBytes;
@@ -85,12 +90,21 @@ public final class McpRuntime {
     }
 
     public McpRuntime(byte[] catalogBytes, McpExecutor executor) {
-        this(catalogBytes, executor, MAX_REQUEST_BYTES);
+        this(catalogBytes, executor, MAX_REQUEST_BYTES, Mode.DIRECT);
     }
 
     public McpRuntime(byte[] catalogBytes, McpExecutor executor, int maxRequestBytes) {
+        this(catalogBytes, executor, maxRequestBytes, Mode.DIRECT);
+    }
+
+    public McpRuntime(byte[] catalogBytes, McpExecutor executor, Mode mode) {
+        this(catalogBytes, executor, MAX_REQUEST_BYTES, mode);
+    }
+
+    public McpRuntime(byte[] catalogBytes, McpExecutor executor, int maxRequestBytes, Mode mode) {
         if (maxRequestBytes < 1024 || maxRequestBytes > 64 * 1024 * 1024) throw new IllegalArgumentException("Request limit must be between 1 KiB and 64 MiB");
         this.maxRequestBytes = maxRequestBytes;
+        this.mode = java.util.Objects.requireNonNull(mode);
         if (catalogBytes.length > 64 * 1024 * 1024) throw new IllegalArgumentException("Catalog exceeds 64 MiB");
         var catalog = Json.object(Json.parse(catalogBytes));
         if (!(catalog.get("format") instanceof Number format) || format.intValue() != 1) throw new IllegalArgumentException("Unsupported catalog format");
@@ -104,11 +118,15 @@ public final class McpRuntime {
             definitions.add(tool.definition);
         }
         tools = Map.copyOf(toolMap);
-        toolList = Json.bytes(Json.map("resultType", "complete", "tools", definitions, "ttlMs", 3600000, "cacheScope", "private"));
+        discovery = mode == Mode.DISCOVERY ? new McpDiscovery(tools, catalog.get("tags")) : null;
+        var listed = mode == Mode.DISCOVERY ? McpDiscovery.definitions() : definitions;
+        toolListCurrent = Json.bytes(Json.map("resultType", "complete", "tools", listed, "ttlMs", 3600000, "cacheScope", "private"));
+        toolListLegacy = Json.bytes(Json.map("tools", listed));
     }
 
     public int toolCount() { return tools.size(); }
     public int maxRequestBytes() { return maxRequestBytes; }
+    public Mode mode() { return mode; }
 
     /** Null headers select stdio; HTTP headers must be supplied without combining duplicate values. */
     public Reply handle(byte[] requestBytes, Map<String, String> headers) {
@@ -173,7 +191,7 @@ public final class McpRuntime {
                 case "server/discover" -> result(id, Json.map("resultType", "complete", "supportedVersions", PROTOCOL_VERSIONS,
                         "capabilities", capabilities(), "_meta", Json.map("io.modelcontextprotocol/serverInfo", info), "ttlMs", 3600000, "cacheScope", "private"));
                 case "ping" -> result(id, Json.map("resultType", "complete"));
-                case "tools/list" -> list(id, params);
+                case "tools/list" -> list(id, params, version);
                 case "tools/call" -> call(id, params, requestExecutor, diagnostics);
                 default -> error(CURRENT.equals(version) && headers != null ? 404 : 200, id, -32601, "Method not found");
             };
@@ -194,20 +212,43 @@ public final class McpRuntime {
         return result(id, Json.map("protocolVersion", negotiated, "capabilities", capabilities(), "serverInfo", info));
     }
 
-    private Reply list(Object id, Map<String, Object> params) {
+    private Reply list(Object id, Map<String, Object> params, String version) {
         if (params.containsKey("cursor")) return error(200, id, -32602, "Tool discovery is not paginated; request tools/list without a cursor");
         var prefix = ("{\"jsonrpc\":\"2.0\",\"id\":" + Json.write(id) + ",\"result\":").getBytes(StandardCharsets.UTF_8);
-        return new Reply(200, prefix, toolList, CLOSE_OBJECT);
+        return new Reply(200, prefix, CURRENT.equals(version) ? toolListCurrent : toolListLegacy, CLOSE_OBJECT);
     }
 
     private Reply call(Object id, Map<String, Object> params, McpExecutor requestExecutor, java.util.function.Consumer<SchemaDiagnostic> diagnostics) {
         var name = Json.string(params.get("name"));
-        var tool = tools.get(name);
-        if (tool == null) return error(200, id, -32602, "Unknown tool: " + name);
         if (params.containsKey("arguments") && !(params.get("arguments") instanceof Map<?, ?>))
             return error(200, id, -32602, "arguments must be an object");
+        var arguments = Json.objectOrEmpty(params.get("arguments"));
+        if (discovery != null) {
+            try {
+                switch (name) {
+                    case McpDiscovery.SEARCH_TOOL -> { return toolResult(id, discovery.search(arguments)); }
+                    case McpDiscovery.DESCRIBE_TOOL -> { return toolResult(id, discovery.describe(arguments)); }
+                    case McpDiscovery.CALL_TOOL -> {
+                        var target = discovery.parseCall(arguments);
+                        if (!tools.containsKey(target.operation())) {
+                            return toolError(id, "Unknown operation: " + target.operation() + ". Use search_operations to find valid operation names.");
+                        }
+                        return executeTool(id, target.operation(), target.arguments(), requestExecutor, diagnostics);
+                    }
+                    default -> { /* Fall through to direct compiled tool lookup for backward compatibility. */ }
+                }
+            } catch (IllegalArgumentException e) {
+                return toolError(id, e.getMessage());
+            }
+        }
+        return executeTool(id, name, arguments, requestExecutor, diagnostics);
+    }
+
+    private Reply executeTool(Object id, String name, Map<String, Object> arguments, McpExecutor requestExecutor, java.util.function.Consumer<SchemaDiagnostic> diagnostics) {
+        var tool = tools.get(name);
+        if (tool == null) return error(200, id, -32602, "Unknown tool: " + name);
         McpRequest request;
-        try { request = tool.request(Json.objectOrEmpty(params.get("arguments")), maxRequestBytes); }
+        try { request = tool.request(arguments, maxRequestBytes); }
         catch (IllegalArgumentException e) { return toolError(id, e.getMessage()); }
         try {
             var response = requestExecutor.execute(request);
@@ -241,8 +282,7 @@ public final class McpRuntime {
                     return toolError(id, "API response does not match the compiled output schema");
                 }
             }
-            return result(id, Json.map("resultType", "complete", "content", List.of(Json.map("type", "text", "text", Json.write(structured))),
-                    "structuredContent", structured, "isError", false));
+            return toolResult(id, structured);
         } catch (IllegalArgumentException e) {
             return toolError(id, "API request or response does not match the compiled contract");
         } catch (IOException e) {
@@ -265,6 +305,11 @@ public final class McpRuntime {
             }
         } catch (IllegalArgumentException ignored) { }
         return null;
+    }
+
+    private static Reply toolResult(Object id, Object structured) {
+        return result(id, Json.map("resultType", "complete", "content", List.of(Json.map("type", "text", "text", Json.write(structured))),
+                "structuredContent", structured, "isError", false));
     }
 
     private static Reply toolError(Object id, String message) {

@@ -43,6 +43,7 @@ public final class McpTest {
         compiler();
         multipart();
         protocol();
+        discoveryMode();
         pagingAndConcurrency();
         requestExecutors();
         http();
@@ -200,6 +201,78 @@ public final class McpTest {
         file.put("filename", "file");
         file.put("base64", "invalid!");
         equal(result(runtime.handle(rpc("tools/call", Json.map("name", "createItem", "arguments", Json.map("body", body))), null)).get("isError"), true);
+    }
+
+    private static void discoveryMode() {
+        var spec = Json.object(Json.parse(SPEC));
+        spec.put("tags", List.of(Json.map("name", "Items", "description", "Manage catalog items")));
+        var paths = Json.object(spec.get("paths"));
+        Json.object(Json.object(paths.get("/api/items/{id}")).get("get")).put("tags", List.of("Items"));
+        Json.object(Json.object(paths.get("/api/items")).get("post")).put("tags", List.of("Items"));
+        var catalog = McpCompiler.compile(Json.bytes(spec)).catalog();
+        var captured = new AtomicReference<McpRequest>();
+        var runtime = new McpRuntime(catalog, request -> {
+            captured.set(request);
+            return new McpResponse(200, "application/json", Json.bytes(Json.map("name", "found")));
+        }, McpRuntime.Mode.DISCOVERY);
+        equal(runtime.mode(), McpRuntime.Mode.DISCOVERY);
+        equal(runtime.toolCount(), 2);
+
+        // Legacy tools/list omits 2026-07-28 draft fields and exposes only the 3 discovery tools.
+        var legacyList = result(runtime.handle(rpc("tools/list", Map.of()), Map.of("MCP-Protocol-Version", "2025-11-25")));
+        check(!legacyList.containsKey("resultType"));
+        var listedTools = Json.list(legacyList.get("tools"));
+        equal(listedTools.size(), 3);
+        equal(listedTools.stream().map(t -> Json.string(Json.object(t).get("name"))).toList(),
+                List.of("search_operations", "describe_operation", "call_operation"));
+
+        // 2026-07-28 tools/list includes resultType and cache hints.
+        var modernList = result(runtime.handle(rpc("tools/list", modern(Map.of())), modernHeaders("tools/list", null)));
+        equal(modernList.get("resultType"), "complete");
+        equal(Json.list(modernList.get("tools")).size(), 3);
+
+        // Empty search lists tags and total operation count.
+        var tagReply = result(runtime.handle(rpc("tools/call", Json.map("name", "search_operations", "arguments", Map.of())), null));
+        equal(tagReply.get("isError"), false);
+        var tagContent = Json.object(tagReply.get("structuredContent"));
+        equal(tagContent.get("totalOperations"), java.math.BigDecimal.valueOf(2));
+        equal(Json.list(tagContent.get("tags")).size(), 1);
+        equal(Json.object(Json.list(tagContent.get("tags")).getFirst()).get("description"), "Manage catalog items");
+
+        // Keyword + method search finds getItem.
+        var searchReply = result(runtime.handle(rpc("tools/call", Json.map("name", "search_operations",
+                "arguments", Json.map("query", "item", "method", "GET"))), null));
+        var ops = Json.list(Json.object(searchReply.get("structuredContent")).get("operations"));
+        equal(ops.size(), 1);
+        equal(Json.object(ops.getFirst()).get("operation"), "getItem");
+
+        // describe_operation returns inputSchema and outputSchema.
+        var descReply = result(runtime.handle(rpc("tools/call", Json.map("name", "describe_operation",
+                "arguments", Json.map("operation", "getItem"))), null));
+        equal(descReply.get("isError"), false);
+        var described = Json.list(Json.object(descReply.get("structuredContent")).get("operations"));
+        equal(described.size(), 1);
+        check(Json.object(described.getFirst()).containsKey("inputSchema"));
+        check(Json.object(described.getFirst()).containsKey("outputSchema"));
+
+        // Unknown operation in describe_operation or call_operation returns isError=true.
+        equal(result(runtime.handle(rpc("tools/call", Json.map("name", "describe_operation",
+                "arguments", Json.map("operation", "nope"))), null)).get("isError"), true);
+        equal(result(runtime.handle(rpc("tools/call", Json.map("name", "call_operation",
+                "arguments", Json.map("operation", "nope"))), null)).get("isError"), true);
+
+        // call_operation executes the compiled tool with full validation.
+        var callReply = result(runtime.handle(rpc("tools/call", Json.map("name", "call_operation",
+                "arguments", Json.map("operation", "getItem", "arguments", Json.map("path", Json.map("id", "42"))))), null));
+        equal(callReply.get("isError"), false);
+        equal(captured.get().path(), "/api/items/42");
+        equal(Json.object(Json.object(callReply.get("structuredContent")).get("result")).get("name"), "found");
+
+        // Direct tool call still works as backward-compatible fallback.
+        var directReply = result(runtime.handle(rpc("tools/call", Json.map("name", "getItem",
+                "arguments", Json.map("path", Json.map("id", "99")))), null));
+        equal(directReply.get("isError"), false);
+        equal(captured.get().path(), "/api/items/99");
     }
 
     private static void pagingAndConcurrency() throws Exception {

@@ -24,7 +24,7 @@ public final class Main {
                     stdio   --catalog catalog.json --upstream http://localhost:8080 [--api-token-env RISS_API_TOKEN]
                     serve   --catalog catalog.json --upstream http://localhost:8080 [--port 8082] [--bind 127.0.0.1]
                             [--api-token-env RISS_API_TOKEN] [--mcp-token-env RISS_MCP_TOKEN] [--origins https://client.example]
-                    Both transports accept --max-request-bytes (default 1048576) and --max-response-bytes (default 8388608).
+                    Both transports accept --mode direct|discovery (default direct), --max-request-bytes (default 1048576), and --max-response-bytes (default 8388608).
                     API and MCP tokens are separate. No credentials are written into the catalog or accepted as tool arguments.
                     """);
             return;
@@ -55,14 +55,19 @@ public final class Main {
     }
 
     private static void run(String mode, Map<String, String> options) throws Exception {
-        checkOptions(options, Set.of("catalog", "upstream", "api-token-env", "mcp-token-env", "port", "bind", "origins", "max-request-bytes", "max-response-bytes"));
+        checkOptions(options, Set.of("catalog", "upstream", "api-token-env", "mcp-token-env", "port", "bind", "origins", "max-request-bytes", "max-response-bytes", "mode"));
         var apiToken = System.getenv(options.getOrDefault("api-token-env", "RISS_API_TOKEN"));
         var headers = apiToken == null || apiToken.isBlank() ? Map.<String, String>of() : Map.of("Authorization", "Bearer " + apiToken);
         int requestLimit = Integer.parseInt(options.getOrDefault("max-request-bytes", "1048576"));
         int responseLimit = Integer.parseInt(options.getOrDefault("max-response-bytes", "8388608"));
+        var runtimeMode = switch (options.getOrDefault("mode", "direct").toLowerCase(java.util.Locale.ROOT)) {
+            case "direct" -> McpRuntime.Mode.DIRECT;
+            case "discovery" -> McpRuntime.Mode.DISCOVERY;
+            default -> throw new IllegalArgumentException("Unknown --mode: " + options.get("mode"));
+        };
         if (responseLimit < 1024 || responseLimit > 64 * 1024 * 1024) throw new IllegalArgumentException("Response limit must be between 1 KiB and 64 MiB");
         try (var executor = new HttpApiExecutor(URI.create(required(options, "upstream")), headers, java.time.Duration.ofSeconds(30), responseLimit)) {
-            var runtime = new McpRuntime(read(Path.of(required(options, "catalog")), 64 * 1024 * 1024), executor, requestLimit);
+            var runtime = new McpRuntime(read(Path.of(required(options, "catalog")), 64 * 1024 * 1024), executor, requestLimit, runtimeMode);
             if (mode.equals("stdio")) {
                 McpStdio.serve(runtime, System.in, System.out);
                 return;
