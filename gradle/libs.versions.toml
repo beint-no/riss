@@ -1,7 +1,7 @@
 # Single source for dependency versions. RissPlugin.SWAGGER_ANNOTATIONS repeats the swagger
 # version in Java because the plugin cannot read this catalog at consumer build time.
 [versions]
-kotlin = "2.5.0-RC2"
+kotlin = "2.5.0"
 ksp = "2.3.14"
 spring = "7.1.0"
 spring-boot = "4.2.0"
