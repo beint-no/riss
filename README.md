@@ -114,6 +114,3 @@ reads these annotations through KSP without linking its compiler or runtime to t
 Swagger package. They do not need to be shipped with the application. Keep them when
 migrating an existing documented API; removing them discards metadata that Riss
 cannot infer from controller signatures.
-
-See [the performance audit](performance/AUDIT.md) for the optimizations and measurements
-behind 0.1.9.
