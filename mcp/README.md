@@ -203,9 +203,6 @@ only request `tools/list` once. ReAI's 485-tool catalog is approximately 1.5 MB 
 was verified with Codex. Catalogs remain limited to 64 MiB and immutable for the
 lifetime of a runtime; restart with a newly compiled catalog to update tools.
 
-See [verification and measurements](VERIFICATION.md) for the checked consumer
-contracts, live integration coverage, and reproducible performance harness.
-
 Protocol references: [tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools),
 [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http),
 [schema](https://modelcontextprotocol.io/specification/2026-07-28/schema),
