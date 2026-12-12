@@ -40,6 +40,7 @@ public final class McpTest {
 
     public static void main(String[] args) throws Exception {
         json();
+        schemaEquality();
         compiler();
         multipart();
         protocol();
@@ -67,6 +68,23 @@ public final class McpTest {
                 if (point < 0xd800 || point > 0xdfff) string.appendCodePoint(point);
             }
             equal(Json.parse(Json.bytes(string.toString())), string.toString());
+        }
+    }
+
+    private static void schemaEquality() {
+        var expected = Json.parse("""
+                {"values":[1,2.00],"extra":null}
+                """);
+        var equivalent = Json.parse("""
+                {"extra":null,"values":[1.0,2]}
+                """);
+        for (var schema : List.of(Json.map("const", expected), Json.map("enum", List.of(expected)))) {
+            SchemaCheck.validate(equivalent, schema);
+            check(SchemaCheck.diagnostic(equivalent, schema) == null);
+            rejects(() -> SchemaCheck.validate(Json.map("values", List.of(2, 1), "extra", null), schema));
+            rejects(() -> SchemaCheck.validate(Json.map("values", List.of(1), "extra", null), schema));
+            rejects(() -> SchemaCheck.validate(Json.map("values", List.of(1, 2), "other", null), schema));
+            rejects(() -> SchemaCheck.validate(Json.map("values", List.of(1, 2), "extra", null, "other", null), schema));
         }
     }
 
