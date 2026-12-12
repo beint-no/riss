@@ -89,7 +89,7 @@ final class SchemaCheck {
         }
         if (value instanceof String string) size(string.codePointCount(0, string.length()), schema, "minLength", "maxLength", path, value, state);
         if (value instanceof Number number) {
-            var decimal = new BigDecimal(number.toString());
+            var decimal = decimal(number);
             bound(decimal, schema, "minimum", -1, false, path, value, state);
             bound(decimal, schema, "maximum", 1, false, path, value, state);
             bound(decimal, schema, "exclusiveMinimum", -1, true, path, value, state);
@@ -99,7 +99,7 @@ final class SchemaCheck {
 
     private static void bound(BigDecimal value, Map<String, Object> schema, String key, int invalidDirection, boolean exclusive, String path, Object actual, State state) {
         if (!(schema.get(key) instanceof Number bound)) return;
-        int direction = value.compareTo(new BigDecimal(bound.toString()));
+        int direction = value.compareTo(decimal(bound));
         if (direction == invalidDirection || exclusive && direction == 0) throw state.fail(path + ": violates " + key, path, key, "schema_constraint", actual);
     }
 
@@ -108,8 +108,27 @@ final class SchemaCheck {
         bound(BigDecimal.valueOf(value), schema, max, 1, false, path, actual, state);
     }
 
+    private static BigDecimal decimal(Number number) {
+        return number instanceof BigDecimal value ? value : new BigDecimal(number.toString());
+    }
+
     private static boolean equivalent(Object left, Object right) {
-        if (left instanceof Number a && right instanceof Number b) return new BigDecimal(a.toString()).compareTo(new BigDecimal(b.toString())) == 0;
+        if (left instanceof Number a && right instanceof Number b) return decimal(a).compareTo(decimal(b)) == 0;
+        if (left instanceof List<?> a && right instanceof List<?> b) {
+            if (a.size() != b.size()) return false;
+            for (int i = 0; i < a.size(); i++) {
+                if (!equivalent(a.get(i), b.get(i))) return false;
+            }
+            return true;
+        }
+        if (left instanceof Map<?, ?> a && right instanceof Map<?, ?> b) {
+            if (a.size() != b.size()) return false;
+            for (var entry : a.entrySet()) {
+                var key = entry.getKey();
+                if (!b.containsKey(key) || !equivalent(entry.getValue(), b.get(key))) return false;
+            }
+            return true;
+        }
         return java.util.Objects.equals(left, right);
     }
 
@@ -121,7 +140,7 @@ final class SchemaCheck {
             case "string" -> value instanceof String;
             case "boolean" -> value instanceof Boolean;
             case "number" -> value instanceof Number;
-            case "integer" -> value instanceof Number number && new BigDecimal(number.toString()).stripTrailingZeros().scale() <= 0;
+            case "integer" -> value instanceof Number number && decimal(number).stripTrailingZeros().scale() <= 0;
             default -> throw new IllegalArgumentException("Unsupported schema type: " + type);
         };
     }

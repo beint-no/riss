@@ -251,7 +251,7 @@ public final class ValidationSupport {
         if (bd == null) {
             return false;
         }
-        int integerPartLength = bd.precision() - bd.scale();
+        long integerPartLength = (long) bd.precision() - bd.scale();
         int fractionPartLength = Math.max(bd.scale(), 0);
         return maxInteger >= integerPartLength && maxFraction >= fractionPartLength;
     }

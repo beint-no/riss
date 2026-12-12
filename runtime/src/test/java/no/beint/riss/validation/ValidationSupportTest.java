@@ -51,6 +51,13 @@ class ValidationSupportTest {
     }
 
     @Test
+    void digitsValidationDoesNotOverflowForLargeExponents() {
+        assertTrue(ValidationSupport.checkDigits("1E+2147483646", Integer.MAX_VALUE, 0));
+        assertFalse(ValidationSupport.checkDigits("1E+2147483647", Integer.MAX_VALUE, 0));
+        assertFalse(ValidationSupport.checkDigits(new BigDecimal("12E+2147483647"), 3, 0));
+    }
+
+    @Test
     void numericBoundsAndSignChecks() {
         assertTrue(ValidationSupport.minLong(10, 10));
         assertFalse(ValidationSupport.minLong(9, 10));
