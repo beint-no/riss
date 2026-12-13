@@ -1,6 +1,6 @@
 # Riss
 
-Riss compiles Spring MVC handlers and DTOs into [AgentsAPI](AgentsAPI.md) catalogs, request validators and optional OpenAPI 3.1 documents. Contract errors fail the build. The [MCP module](mcp/README.md) turns a catalog into tools that call the same HTTP endpoints.
+Riss compiles Spring MVC handlers and DTOs into [AgentsAPI](AgentsAPI.md) catalogs and request validators. Contract errors fail the build. The [MCP module](mcp/README.md) turns a catalog into tools that call the same HTTP endpoints.
 
 An agent can find a task, read one operation and fetch just the schemas it needs. Operation cards describe preconditions, effects, retries and outcomes. The application owns authentication and authorization.
 
@@ -11,7 +11,7 @@ Requires JDK 27. The MVC adapter targets Spring Framework 7 and Spring Boot 4.
 ```kotlin
 plugins {
     kotlin("jvm")
-    id("no.beint.riss") version "0.10.0"
+    id("no.beint.riss") version "0.11.0"
 }
 ```
 
@@ -21,8 +21,6 @@ scan packages, paths, and document name. Use source annotations from `no.beint.r
 ```kotlin
 @RissDocument(
     name = "public",
-    agents = true,
-    openApi = false,
     title = "Example API",
     version = "v1",
     scanPackages = ["no.example.api"],
@@ -35,15 +33,11 @@ scan packages, paths, and document name. Use source annotations from `no.beint.r
 class PublicApiDocs
 ```
 
-Load `SpecSets.required("public").agentsJson()` and pass the bytes to `AgentsApi`. The application chooses the routes and their access policy. See [publishing and discovery](AgentsAPI.md) for reader methods. For an AgentsAPI-only Spring Boot app, set `riss.openapi-enabled=false` to omit the OpenAPI controller and retain validation.
+Load `SpecSets.required("public").agentsJson()` and pass the bytes to `AgentsApi`. The application chooses the routes and their access policy. See [publishing and discovery](AgentsAPI.md) for reader methods.
 
 - Use `@AgentOperation` for reviewed guidance that cannot be inferred from a signature.
 - Use `@ParameterObject` to flatten query parameters, `@Body` for request body documentation and `@RissIgnore` to exclude handlers.
 - To generate validators alone, apply `no.beint.riss.validation`.
-
-## Optional OpenAPI export
-
-`openApi` defaults to true and `agents` defaults to false. Enable both to emit both formats. For a single OpenAPI document the Spring adapter serves JSON at `/openapi` and `/openapi.json` and an explorer at `/openapi/ui`. With multiple documents, `/openapi` lists them and `/openapi/{name}` and `/openapi/{name}/ui` select one. Set `riss.primary-document` for `/openapi.json` or it returns 404.
 
 ## Lint
 
@@ -79,7 +73,7 @@ violations to `build/riss/lint-violations.txt`.
 - `model`: contract types shared by both writers
 - `runtime`: `SpecSet` and compile-time annotations
 - `compiler`: KSP processor. Emits deterministic compact JSON without runtime dependencies
-- `spring`: MVC validation and optional OpenAPI endpoints
+- `spring`: MVC request validation
 - `gradle-plugin`: build integration
 - `mcp`: independent, dependency-free MCP compiler, runtime, HTTP and stdio transports
 - `example`: Spring Boot application used as the integration test

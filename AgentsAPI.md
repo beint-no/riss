@@ -1,10 +1,10 @@
 # AgentsAPI 1
 
-AgentsAPI is a read-only JSON contract for finding a task, checking its consequences and making an HTTP request. The compiler builds it directly from the handlers. An agent can use the contract without an OpenAPI parser, a generated client or MCP.
+AgentsAPI is a read-only JSON contract for finding a task, checking its consequences and making an HTTP request. The compiler builds it directly from the handlers. An agent can use the contract directly over HTTP or via MCP.
 
 ## Publish one contract
 
-Set `agents = true` on the relevant `@RissDocument`. Set `openApi = false` to skip the OpenAPI export and `riss.openapi-enabled=false` to disable its Spring MVC controller. The build produces a `RissSpec.agents.json` resource and `SpecSet.agentsJson()` returns its bytes. The method returns null for documents without the flag. The flag publishes no HTTP routes by itself.
+The compiler produces one `RissSpec.agents.json` per API module. Load it with `SpecSet.agentsJson()`. The application chooses which catalogs and routes to expose.
 
 Use `no.beint.riss.mcp.AgentsApi` from the JDK-only `mcp` artifact to serve small views. Select one trusted catalog explicitly and apply its access policy. For a public catalog mounted at `/agentsapi`, return these bytes as `application/json`.
 

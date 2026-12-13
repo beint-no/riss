@@ -1,7 +1,7 @@
 package no.beint.riss.compiler
 
 import no.beint.riss.model.Info
-import no.beint.riss.model.OpenApi
+import no.beint.riss.model.ApiDocument
 import no.beint.riss.model.Operation
 import no.beint.riss.model.Parameter
 import no.beint.riss.model.PathItem
@@ -22,19 +22,19 @@ class LintTest {
         pageSchemaPrefix = "Page",
     )
 
-    private fun document(): OpenApi {
+    private fun document(): ApiDocument {
         val list = Operation.builder("orders_list")
             .parameter(Parameter.query("keyword", string, false))
             .parameter(Parameter.query("page", string, false))
             .parameter(Parameter.query("status", Schema.builder().type("string").enumValues(listOf("open", "CLOSED")).build(), false))
-            .response("200", Response.json("OK", Schema.ref("#/components/schemas/OrderList")))
+            .response("200", Response.json("OK", Schema.ref("#/schemas/OrderList")))
             .build()
         val paged = Operation.builder("customers_list")
             .parameter(Parameter.query("page", string, false))
             .parameter(Parameter.query("pageSize", string, false))
-            .response("200", Response.json("OK", Schema.ref("#/components/schemas/Page_Customer")))
+            .response("200", Response.json("OK", Schema.ref("#/schemas/Page_Customer")))
             .build()
-        return OpenApi.builder(Info("Test", "1", null, null))
+        return ApiDocument.builder(Info("Test", "1", null, null))
             .path("/api/orders", PathItem(mapOf("get" to list)))
             .path("/api/customers", PathItem(mapOf("get" to paged)))
             .schema("OrderRequest", Schema.builder().type("object")
@@ -101,7 +101,7 @@ class LintTest {
             .parameter(Parameter.query("valid", unboundedInt, false))
             .parameter(Parameter.query("page", unboundedInt, false))
             .parameter(Parameter.query("pageSize", positiveInt, false))
-            .response("200", Response.json("OK", Schema.ref("#/components/schemas/Page_Order")))
+            .response("200", Response.json("OK", Schema.ref("#/schemas/Page_Order")))
             .build()
 
         val goodOp = Operation.builder("good_op")
@@ -109,10 +109,10 @@ class LintTest {
             .parameter(Parameter.path("id", positiveInt))
             .parameter(Parameter.query("page", positiveInt, false))
             .parameter(Parameter.query("pageSize", boundedPageSize, false))
-            .response("200", Response.json("OK", Schema.ref("#/components/schemas/Page_Order")))
+            .response("200", Response.json("OK", Schema.ref("#/schemas/Page_Order")))
             .build()
 
-        val doc = OpenApi.builder(Info("Test", "1", null, null))
+        val doc = ApiDocument.builder(Info("Test", "1", null, null))
             .path("/api/BadPath/{orgNumber}/{orderId}", PathItem(mapOf("get" to badOp)))
             .path("/api/good-path/{id}/export.csv", PathItem(mapOf("get" to goodOp)))
             .schema("Page_Order", Schema.builder().type("object").build())
@@ -146,7 +146,7 @@ class LintTest {
             .summary("Summary")
             .response("200", Response.of("OK"))
             .build()
-        val doc = OpenApi.builder(Info("Test", "1", null, null))
+        val doc = ApiDocument.builder(Info("Test", "1", null, null))
             .path("/api/health", PathItem(mapOf("get" to op)))
             .path("/api/public/login", PathItem(mapOf("post" to op)))
             .path("/api/public/nested/callback", PathItem(mapOf("get" to op)))

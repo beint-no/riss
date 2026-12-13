@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Compiles AgentsAPI or OpenAPI 3.1 JSON into a portable catalog, without loading application classes. */
+/** Compiles AgentsAPI 1 JSON into a portable catalog, without loading application classes. */
 public final class McpCompiler {
     private static final Set<String> METHODS = Set.of("get", "post", "put", "patch", "delete", "head", "options");
     private static final Set<String> BLOCKED_HEADERS = Set.of("authorization", "cookie", "host", "connection",
@@ -28,32 +28,28 @@ public final class McpCompiler {
 
     public static Result compile(byte[] spec, Set<String> includedOperations, boolean readOnly) {
         var document = Json.object(Json.parse(spec));
-        if (document.containsKey("agentsapi")) document = AgentsApiBindings.bind(document);
-        else if (!Json.string(document.get("openapi")).startsWith("3.1."))
-            throw new IllegalArgumentException("MCP compilation requires AgentsAPI 1 or OpenAPI 3.1 JSON");
-        var definitions = Json.objectOrEmpty(Json.objectOrEmpty(document.get("components")).get("schemas"));
+        AgentsApi.checkVersion(document);
+        var definitions = Json.object(document.get("schemas"));
+        var routes = new LinkedHashSet<String>();
         var tools = new TreeMap<String, Object>();
         var excluded = new ArrayList<String>();
         var found = new LinkedHashSet<String>();
-        for (var pathEntry : new TreeMap<>(Json.object(document.get("paths"))).entrySet()) {
-            var path = normalizePath(pathEntry.getKey());
+        for (var entry : Json.object(document.get("operations")).entrySet()) {
+            var name = entry.getKey();
+            var card = Json.object(entry.getValue());
+            var path = normalizePath(Json.string(card.get("path")));
             validatePath(path);
-            var pathItem = resolve(document, pathEntry.getValue());
-            for (var entry : new TreeMap<>(pathItem).entrySet()) {
-                var method = entry.getKey();
-                if (!METHODS.contains(method)) continue;
-                var operation = Json.object(entry.getValue());
-                var name = Json.string(operation.get("operationId"));
-                if (!includedOperations.isEmpty() && !includedOperations.contains(name)) continue;
-                found.add(name);
-                if (readOnly && !Set.of("get", "head", "options").contains(method)) continue;
-                try {
-                    var tool = compileTool(document, definitions, pathItem, operation, method, path);
-                    if (tools.putIfAbsent(name, tool) != null) throw new IllegalStateException("Duplicate operationId: " + name);
-                } catch (UnsupportedOperationException e) {
-                    if (!includedOperations.isEmpty()) throw new IllegalArgumentException(name + ": " + e.getMessage());
-                    excluded.add(name + ": " + e.getMessage());
-                }
+            var method = Json.string(card.get("method")).toLowerCase(Locale.ROOT);
+            if (!METHODS.contains(method)) throw new IllegalArgumentException("Unsupported method: " + method);
+            if (!routes.add(method + " " + path)) throw new IllegalArgumentException("Duplicate route: " + method + " " + path);
+            if (!includedOperations.isEmpty() && !includedOperations.contains(name)) continue;
+            found.add(name);
+            if (readOnly && !Set.of("get", "head", "options").contains(method)) continue;
+            try {
+                tools.put(name, compileTool(document, definitions, bind(document, name, card), method, path));
+            } catch (UnsupportedOperationException e) {
+                if (!includedOperations.isEmpty()) throw new IllegalArgumentException(name + ": " + e.getMessage());
+                excluded.add(name + ": " + e.getMessage());
             }
         }
         if (!found.containsAll(includedOperations)) {
@@ -62,31 +58,24 @@ public final class McpCompiler {
             throw new IllegalArgumentException("Unknown operations: " + missing);
         }
         if (tools.isEmpty()) throw new IllegalArgumentException("No supported operations selected");
-        var info = Json.object(document.get("info"));
-        var catalog = Json.map("format", 1, "name", info.getOrDefault("title", "API"),
-                "version", info.getOrDefault("version", "1"), "tools", new ArrayList<>(tools.values()));
+        var catalog = Json.map("format", 1, "name", document.getOrDefault("title", "API"),
+                "version", document.getOrDefault("version", "1"), "tools", new ArrayList<>(tools.values()));
         var catalogTags = catalogTags(document);
         if (!catalogTags.isEmpty()) catalog.put("tags", catalogTags);
         return new Result(Json.bytes(catalog), tools.size(), excluded);
     }
 
     private static Map<String, Object> compileTool(Map<String, Object> document, Map<String, Object> definitions,
-            Map<String, Object> pathItem, Map<String, Object> operation, String method, String path) {
+            Map<String, Object> operation, String method, String path) {
         var name = Json.string(operation.get("operationId"));
         if (!name.matches("[A-Za-z0-9_.-]{1,128}")) throw new IllegalArgumentException("Invalid MCP operationId: " + name);
-        var prefix = document.containsKey("openapi") ? "#/components/schemas/" : "#/schemas/";
+        var prefix = "#/schemas/";
         var input = Json.map("type", "object", "properties", new LinkedHashMap<>(), "additionalProperties", false);
         var groups = Json.object(input.get("properties"));
         var requiredGroups = new ArrayList<String>();
         var bindings = new ArrayList<Object>();
-        var parameters = new LinkedHashMap<String, Map<String, Object>>();
-        for (var source : List.of(pathItem, operation)) {
-            for (var value : Json.list(source.getOrDefault("parameters", List.of()))) {
-                var parameter = resolve(document, value);
-                parameters.put(parameter.get("in") + ":" + parameter.get("name"), parameter);
-            }
-        }
-        for (var parameter : parameters.values()) {
+        for (var value : Json.list(operation.get("parameters"))) {
+            var parameter = Json.object(value);
             var location = Json.string(parameter.get("in"));
             var parameterName = Json.string(parameter.get("name"));
             if (credentialParameter(document, location, parameterName)) continue;
@@ -181,8 +170,8 @@ public final class McpCompiler {
         }
         var entry = Json.map("tool", tool, "method", method.toUpperCase(Locale.ROOT), "path", path,
                 "parameters", bindings, "bodyType", bodyType, "bodyParts", bodyParts);
-        if (!document.containsKey("openapi") && operation.containsKey("guidance")) entry.put("guidance", operation.get("guidance"));
-        if (!document.containsKey("openapi") && operation.containsKey("scopes")) entry.put("scopes", operation.get("scopes"));
+        if (operation.containsKey("guidance")) entry.put("guidance", operation.get("guidance"));
+        if (operation.containsKey("scopes")) entry.put("scopes", operation.get("scopes"));
         var tags = operationTags(operation);
         if (!tags.isEmpty()) entry.put("tags", tags);
         return entry;
@@ -197,18 +186,44 @@ public final class McpCompiler {
         return List.copyOf(seen);
     }
 
-    private static List<Map<String, Object>> catalogTags(Map<String, Object> document) {
-        if (!(document.get("tags") instanceof List<?> raw)) return List.of();
-        var seen = new LinkedHashSet<String>();
-        var result = new ArrayList<Map<String, Object>>();
-        for (var item : raw) {
-            if (!(item instanceof Map<?, ?>)) continue;
-            var tag = Json.object(item);
-            if (!(tag.get("name") instanceof String name) || name.isBlank() || !seen.add(name.strip())) continue;
-            var entry = Json.map("name", name.strip());
-            if (tag.get("description") instanceof String desc && !desc.isBlank()) entry.put("description", desc.strip());
-            result.add(entry);
+    private static Map<String, Object> bind(Map<String, Object> catalog, String id, Map<String, Object> card) {
+        var headers = Json.object(catalog.get("headers"));
+        var responses = Json.object(catalog.get("responses"));
+        var parameters = new ArrayList<Object>();
+        Json.objectOrEmpty(card.get("inputs")).forEach((location, group) ->
+                Json.object(group).forEach((name, input) -> {
+                    var parameter = new LinkedHashMap<>(Json.object(input));
+                    parameter.put("in", location);
+                    parameter.put("name", name);
+                    parameters.add(parameter);
+                }));
+        for (var header : Json.list(card.getOrDefault("headers", List.of()))) {
+            var parameter = new LinkedHashMap<>(Json.object(headers.get(header)));
+            parameter.put("in", "header");
+            parameter.put("name", Json.string(header));
+            parameters.add(parameter);
         }
+        var returns = new LinkedHashMap<>(Json.objectOrEmpty(card.get("returns")));
+        for (var code : Json.list(card.getOrDefault("sharedResponses", List.of())))
+            returns.put(Json.string(code), Json.object(responses.get(code)));
+        var operation = Json.map("operationId", id, "parameters", parameters, "responses", returns,
+                "requestBody", card.get("body"), "summary", card.get("title"), "tags", card.get("topics"),
+                "description", card.getOrDefault("description", ""));
+        if (card.containsKey("scopes")) operation.put("scopes", card.get("scopes"));
+        var guidance = new LinkedHashMap<String, Object>();
+        for (var key : List.of("keywords", "effects", "preconditions", "retry", "outcomes", "deprecated"))
+            if (card.containsKey(key)) guidance.put(key, card.get(key));
+        if (!guidance.isEmpty()) operation.put("guidance", guidance);
+        return operation;
+    }
+
+    private static List<Map<String, Object>> catalogTags(Map<String, Object> document) {
+        var result = new ArrayList<Map<String, Object>>();
+        Json.object(document.get("topics")).forEach((name, description) -> {
+            var entry = Json.map("name", name);
+            if (description instanceof String desc && !desc.isBlank()) entry.put("description", desc.strip());
+            result.add(entry);
+        });
         return result;
     }
 
@@ -219,7 +234,7 @@ public final class McpCompiler {
     }
 
     private static boolean credentialParameter(Map<String, Object> document, String location, String name) {
-        var schemes = Json.objectOrEmpty(Json.objectOrEmpty(document.get("components")).get("securitySchemes"));
+        var schemes = Json.objectOrEmpty(document.get("schemes"));
         for (var value : schemes.values()) {
             var scheme = resolve(document, value);
             if (!"apiKey".equals(scheme.get("type")) || !location.equals(scheme.get("in"))) continue;
@@ -282,7 +297,7 @@ public final class McpCompiler {
         var visited = new LinkedHashSet<String>();
         while (result.containsKey("$ref")) {
             var ref = Json.string(result.get("$ref"));
-            if (!ref.startsWith(document.containsKey("openapi") ? "#/components/" : "#/schemas/") || !visited.add(ref))
+            if (!ref.startsWith("#/schemas/") || !visited.add(ref))
                 throw new IllegalArgumentException("Unsupported or cyclic document reference: " + ref);
             Object target = document;
             for (var token : ref.substring(2).split("/")) target = Json.object(target).get(token.replace("~1", "/").replace("~0", "~"));

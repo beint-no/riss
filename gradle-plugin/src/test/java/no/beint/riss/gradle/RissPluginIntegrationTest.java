@@ -294,7 +294,7 @@ class RissPluginIntegrationTest {
     }
 
     @Test
-    void agentsOnlyWritesOneCatalogAndRejectsMissingOutputs() throws IOException {
+    void writesOnlyTheAgentsApiCatalog() throws IOException {
         writeSettings("agents-test");
         writeFile("build.gradle.kts", """
                 plugins {
@@ -311,7 +311,7 @@ class RissPluginIntegrationTest {
                 import org.springframework.web.bind.annotation.GetMapping
                 import org.springframework.web.bind.annotation.RestController
 
-                @RissDocument(title = "Example", agents = true, openApi = false, scanPackages = ["no.example"])
+                @RissDocument(title = "Example", scanPackages = ["no.example"])
                 class Docs
 
                 @RestController
@@ -329,8 +329,6 @@ class RissPluginIntegrationTest {
             assertTrue(documents.size() == 1 && documents.getFirst().endsWith("RissSpec.agents.json"));
             assertTrue(Files.readString(documents.getFirst()).contains("Check availability"));
         }
-        writeFile(file, source.replace("agents = true", "agents = false"));
-        assertTrue(runner("kspKotlin").buildAndFail().getOutput().contains("RISS-OUTPUT"));
     }
 
     private GradleRunner runner(String... args) {

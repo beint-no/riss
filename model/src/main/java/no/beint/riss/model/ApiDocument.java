@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-public record OpenApi(
+public record ApiDocument(
         Info info,
         List<Server> servers,
         Map<String, PathItem> paths,
@@ -14,10 +14,7 @@ public record OpenApi(
         List<Tag> tags,
         List<SecurityRequirement> security
 ) {
-    public static final String VERSION = "3.1.0";
-    public static final String JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
-
-    public OpenApi {
+    public ApiDocument {
         Objects.requireNonNull(info, "info");
         servers = servers == null ? List.of() : List.copyOf(servers);
         paths = paths == null ? Map.of() : Map.copyOf(paths);
@@ -75,8 +72,8 @@ public record OpenApi(
             return this;
         }
 
-        public OpenApi build() {
-            return new OpenApi(
+        public ApiDocument build() {
+            return new ApiDocument(
                     info,
                     servers,
                     paths,

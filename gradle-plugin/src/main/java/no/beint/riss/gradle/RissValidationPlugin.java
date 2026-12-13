@@ -31,7 +31,7 @@ public final class RissValidationPlugin implements Plugin<Project> {
 
         var ksp = project.getExtensions().getByType(KspExtension.class);
         ksp.arg("riss.package", project.provider(() -> RissPlugin.generatedPackage(project)));
-        ksp.arg("riss.openApi", "false");
+        ksp.arg("riss.catalog", "false");
         ksp.arg("riss.validation", "true");
         ksp.arg("riss.lint.requireValidRequestBody", extension.getRequireValidRequestBody().map(String::valueOf));
     }

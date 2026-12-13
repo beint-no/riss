@@ -1,6 +1,6 @@
 # Design
 
-Riss checks the HTTP contract at build time. Both JSON writers share a model. Each document can emit AgentsAPI 1, OpenAPI 3.1 or both. JSON Schema uses the 2020-12 dialect, including type arrays for nullable values.
+Riss checks the HTTP contract at build time. The compiler emits one AgentsAPI 1 catalog. JSON Schema uses the 2020-12 dialect, including type arrays for nullable values.
 
 ## Compilation
 
@@ -13,8 +13,8 @@ Riss checks the HTTP contract at build time. Both JSON writers share a model. Ea
 
 ## Runtime
 
-The generated `SpecSet` exposes compiled JSON resources through the service loader. AgentsAPI-only builds skip OpenAPI serialization and compression.
+The generated `SpecSet` exposes compiled JSON resources through the service loader.
 
 The JDK-only `AgentsApi` reader prepares the search index and encodes cards, schemas and topics once per catalog. Reads return independent byte arrays. Browsing uses ID order. Keyword search ranks matches and preserves that order for ties. See [AgentsAPI](AgentsAPI.md) for wire semantics and [MCP](mcp/README.md) for tool execution.
 
-The optional Spring MVC controller serves OpenAPI JSON with ETags, gzip and an HTML explorer. Validation works independently. The compiler uses Kotlin and KSP. The model, runtime, Spring adapter, Gradle plugin and MCP module use Java.
+The Spring MVC adapter validates requests without registering documentation routes. The compiler uses Kotlin and KSP. The model, runtime, Spring adapter, Gradle plugin and MCP module use Java.

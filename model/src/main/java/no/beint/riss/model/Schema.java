@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * A constrained OpenAPI 3.1 / JSON Schema 2020-12 node.
+ * A constrained JSON Schema 2020-12 node.
  * Object types belong in {@code components.schemas} and are referenced with {@code $ref}.
  */
 public final class Schema {

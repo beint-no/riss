@@ -3,27 +3,17 @@ package no.beint.riss.compiler
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.Dependencies
 import java.nio.charset.StandardCharsets
-import java.util.zip.GZIPOutputStream
 
 internal class SpecEmitter(
     private val codeGenerator: CodeGenerator,
     private val generatedPackage: String,
     private val registryName: String,
 ) {
-    fun emit(assembled: AssembledDocument, openApi: Boolean, agents: List<ScannedOperation>?) {
+    fun emit(assembled: AssembledDocument, agents: List<ScannedOperation>) {
         val (document, files, specName, globals) = assembled
         val dependencies = Dependencies(aggregating = true, *files.toTypedArray())
-        if (agents != null) {
-            codeGenerator.createNewFile(dependencies, generatedPackage, "$registryName.agents", "json").use {
-                it.write(AgentsApiWriter.write(document, globals, agents))
-            }
-        }
-        if (openApi) {
-            val json = OpenApiWriter.write(document, globals)
-            codeGenerator.createNewFile(dependencies, generatedPackage, registryName, "json").use { it.write(json) }
-            codeGenerator.createNewFile(dependencies, generatedPackage, "$registryName.json", "gz").use { resource ->
-                GZIPOutputStream(resource).use { it.write(json) }
-            }
+        codeGenerator.createNewFile(dependencies, generatedPackage, "$registryName.agents", "json").use {
+            it.write(AgentsApiWriter.write(document, globals, agents))
         }
         codeGenerator.createNewFile(
             dependencies = dependencies,
@@ -45,22 +35,10 @@ internal class SpecEmitter(
             output.appendLine("        return \"${escape(specName)}\";")
             output.appendLine("    }")
             output.appendLine()
-            if (openApi) {
-                output.appendLine("    private static final byte[] JSON = load(\"$registryName.json\", true);")
-                output.appendLine("    @Override public byte[] json() { return JSON; }")
-                output.appendLine("    @Override public byte[] gzipJson() { return load(\"$registryName.json.gz\", false); }")
-                output.appendLine()
-            }
-            if (agents != null) {
-                output.appendLine("    @Override public byte[] agentsJson() { return load(\"$registryName.agents.json\", true); }")
-                output.appendLine()
-            }
-            output.appendLine("    private static byte[] load(String resource, boolean required) {")
-            output.appendLine("        try (InputStream in = $registryName.class.getResourceAsStream(resource)) {")
-            output.appendLine("            if (in == null) {")
-            output.appendLine("                if (required) throw new IllegalStateException(\"Missing \" + resource);")
-            output.appendLine("                return null;")
-            output.appendLine("            }")
+            output.appendLine("    @Override")
+            output.appendLine("    public byte[] agentsJson() {")
+            output.appendLine("        try (InputStream in = $registryName.class.getResourceAsStream(\"$registryName.agents.json\")) {")
+            output.appendLine("            if (in == null) throw new IllegalStateException(\"Missing $registryName.agents.json\");")
             output.appendLine("            return in.readAllBytes();")
             output.appendLine("        } catch (IOException exception) {")
             output.appendLine("            throw new UncheckedIOException(exception);")
