@@ -13,7 +13,6 @@ dependencies {
     implementation(kotlin("reflect"))
     implementation(project(":spring"))
     implementation(libs.spring.boot.starter.webmvc)
-    compileOnly(libs.swagger.annotations)
     ksp(project(":compiler"))
 
     testImplementation(platform(libs.junit.bom))

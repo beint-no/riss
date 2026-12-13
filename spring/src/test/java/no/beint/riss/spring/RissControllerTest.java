@@ -26,6 +26,14 @@ class RissControllerTest {
     private static final byte[] PEPPOL_JSON = "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"Peppol\"}}".getBytes(StandardCharsets.UTF_8);
 
     @Test
+    void agentsOnlyDocumentsAreExcludedFromOpenApi() throws Exception {
+        SpecSet agentsOnly = () -> "private";
+        var mvc = mvc(List.of(agentsOnly, spec("public", PUBLIC_JSON)));
+        mvc.perform(get("/openapi")).andExpect(content().bytes(PUBLIC_JSON));
+        mvc.perform(get("/openapi/private")).andExpect(status().isNotFound());
+    }
+
+    @Test
     void singleDocumentUsesRootPathsOnly() throws Exception {
         var mvc = mvc(List.of(spec("public", PUBLIC_JSON)));
 

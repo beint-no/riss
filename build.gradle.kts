@@ -14,7 +14,7 @@ plugins {
 
 allprojects {
     group = "no.beint.riss"
-    version = "0.8.0"
+    version = "0.9.0"
 }
 
 tasks.register("printReleaseVersion") {

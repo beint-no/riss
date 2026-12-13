@@ -85,13 +85,13 @@ internal class ControllerScanner(
         path: String,
         usedIds: MutableSet<String>,
     ): Operation {
-        val swagger = function.annotation(Names.SWAGGER_OPERATION)
+        val doc = function.annotation(Names.DOC_OPERATION)
         val location = "${controller.qualified()}.${function.simpleName.asString()}"
-        val id = operationId(controller, function, swagger?.string("operationId"), usedIds)
+        val id = operationId(controller, function, doc?.string("operationId"), usedIds)
         val builder = Operation.builder(id)
-            .summary(swagger?.string("summary") ?: humanize(function.simpleName.asString()))
-            .description(swagger?.string("description"))
-            .deprecated(deprecated(function, swagger))
+            .summary(doc?.string("summary") ?: humanize(function.simpleName.asString()))
+            .description(doc?.string("description"))
+            .deprecated(deprecated(function, doc))
         tags(controller, function).forEach(builder::tag)
         val pathVariables = pathVariableNames(path)
         val seenPath = mutableSetOf<String>()
@@ -144,7 +144,7 @@ internal class ControllerScanner(
                 val type = parameter.type.resolve()
                 val baseSchema = schemas.schema(type, "$location.$name", parameter)
                 val description = baseSchema.description()?.takeUnless { it == "Any JSON value" }
-                    ?: parameter.annotation(Names.SWAGGER_PARAMETER)?.string("description")
+                    ?: parameter.annotation(Names.DOC_PARAMETER)?.string("description")
                 val schema = if (description != null) baseSchema.withDescription(description) else baseSchema
                 objectSchema.property(name, schema)
                 val binding = parameter.annotation(Names.REQUEST_PART) ?: parameter.annotation(Names.REQUEST_PARAM)
@@ -163,8 +163,8 @@ internal class ControllerScanner(
         }
         val body = function.parameters.firstOrNull { it.annotation(Names.REQUEST_BODY) != null } ?: return null
         val type = body.type.resolve()
-        val swaggerBody = body.annotation(Names.SWAGGER_REQUEST_BODY)
-        val content = swaggerBody?.annotations("content")?.firstOrNull()
+        val docBody = body.annotation(Names.DOC_REQUEST_BODY)
+        val content = docBody?.annotations("content")?.firstOrNull()
         val implementation = content?.annotation("schema")?.type("implementation")
         val implementationName = implementation?.declaration?.qualifiedName?.asString()
         val schema = if (implementation != null && implementationName !in IGNORE_IMPLEMENTATIONS) {
@@ -176,11 +176,11 @@ internal class ControllerScanner(
             .ifEmpty { mapping.consumes }
             .ifEmpty { listOf("application/json") }
         val example = content?.annotations("examples")?.firstOrNull()?.string("value")
-        val required = swaggerBody?.bool("required")
+        val required = docBody?.bool("required")
             ?: body.annotation(Names.REQUEST_BODY)?.bool("required")
             ?: (type.nullability != Nullability.NULLABLE)
         return RequestBody(
-            swaggerBody?.string("description"),
+            docBody?.string("description"),
             required,
             mediaTypes.associateWith { MediaType(schema, example) },
         )
@@ -192,7 +192,7 @@ internal class ControllerScanner(
         mapping: Mapping,
         location: String,
     ): Map<String, Response> {
-        val declared = swaggerResponses(controller, function)
+        val declared = docResponses(controller, function)
         val result = linkedMapOf<String, Response>()
         declared.forEach { annotation ->
             val code = annotation.string("responseCode") ?: "200"
@@ -270,16 +270,16 @@ internal class ControllerScanner(
         return schemas.schema(type, location, usage = SchemaUsage.ROOT)
     }
 
-    private fun swaggerResponses(controller: KSClassDeclaration, function: KSFunctionDeclaration): List<KSAnnotation> {
+    private fun docResponses(controller: KSClassDeclaration, function: KSFunctionDeclaration): List<KSAnnotation> {
         val fromFunction = directResponses(function) +
-            function.annotation(Names.SWAGGER_OPERATION)?.annotations("responses").orEmpty()
+            function.annotation(Names.DOC_OPERATION)?.annotations("responses").orEmpty()
         val fromController = directResponses(controller)
         return (fromFunction + fromController).distinctBy { it.string("responseCode") ?: "200" }
     }
 
     private fun directResponses(host: KSAnnotated): List<KSAnnotation> {
-        val nested = host.annotation(Names.SWAGGER_API_RESPONSES)?.annotations("value").orEmpty()
-        val direct = host.annotationsNamed(Names.SWAGGER_API_RESPONSE)
+        val nested = host.annotation(Names.DOC_API_RESPONSES)?.annotations("value").orEmpty()
+        val direct = host.annotationsNamed(Names.DOC_API_RESPONSE)
         return direct + nested
     }
 
@@ -293,16 +293,16 @@ internal class ControllerScanner(
             diagnostics.error("RISS-PATH", location, "@PathVariable $name is not in the path", parameter)
         }
         val type = parameter.type.resolve()
-        val swagger = parameter.annotation(Names.SWAGGER_PARAMETER)
+        val doc = parameter.annotation(Names.DOC_PARAMETER)
         return Parameter(
             name,
             "path",
-            swagger?.string("description"),
+            doc?.string("description"),
             true,
             schemas.schema(type, "$location.$name", parameter),
-            style(swagger),
-            explode(swagger),
-            swagger?.string("example"),
+            style(doc),
+            explode(doc),
+            doc?.string("example"),
         )
     }
 
@@ -313,7 +313,7 @@ internal class ControllerScanner(
             ?: parameter.name?.asString()
             ?: "param"
         val type = parameter.type.resolve()
-        val swagger = parameter.annotation(Names.SWAGGER_PARAMETER)
+        val doc = parameter.annotation(Names.DOC_PARAMETER)
         // Spring treats a parameter with a default value as optional whatever its required attribute says.
         val default = annotation?.string("defaultValue")?.takeUnless { it == Names.SPRING_DEFAULT_NONE }
         val required = default == null && (annotation?.bool("required")
@@ -322,12 +322,12 @@ internal class ControllerScanner(
         return Parameter(
             name,
             "query",
-            swagger?.string("description"),
+            doc?.string("description"),
             required,
             if (default.isNullOrEmpty() || schema.defaultValue() != null) schema else schema.toBuilder().defaultValue(default).build(),
-            style(swagger),
-            explode(swagger),
-            swagger?.string("example"),
+            style(doc),
+            explode(doc),
+            doc?.string("example"),
         )
     }
 
@@ -336,11 +336,11 @@ internal class ControllerScanner(
             ?: parameter.name?.asString()
             ?: "header"
         val type = parameter.type.resolve()
-        val swagger = parameter.annotation(Names.SWAGGER_PARAMETER)
+        val doc = parameter.annotation(Names.DOC_PARAMETER)
         val required = parameter.annotation(Names.REQUEST_HEADER)?.bool("required")
             ?: (type.nullability != Nullability.NULLABLE)
         return Parameter.header(name, schemas.schema(type, "$location.$name", parameter), required)
-            .withDescription(swagger?.string("description") ?: "")
+            .withDescription(doc?.string("description") ?: "")
     }
 
     private fun flattenQuery(parameter: KSValueParameter, location: String): List<Parameter> {
@@ -379,7 +379,7 @@ internal class ControllerScanner(
                     properties[value.name?.asString()]
                 },
             )
-            val swagger = sources.firstNotNullOfOrNull { it.annotation(Names.SWAGGER_SCHEMA) }
+            val doc = sources.firstNotNullOfOrNull { it.annotation(Names.DOC_SCHEMA) }
             val required = when (annotated) {
                 is KSValueParameter ->
                     propertyType.nullability != Nullability.NULLABLE && !annotated.hasDefault
@@ -388,12 +388,12 @@ internal class ControllerScanner(
             Parameter(
                 name,
                 "query",
-                swagger?.string("description"),
+                doc?.string("description"),
                 required,
                 schemas.schema(propertyType, "$location.$name", *sources.toTypedArray()),
                 null,
                 null,
-                swagger?.string("example"),
+                doc?.string("example"),
             )
         }
     }
@@ -435,14 +435,14 @@ internal class ControllerScanner(
             .orEmpty()
 
     private fun tags(controller: KSClassDeclaration, function: KSFunctionDeclaration): List<String> {
-        val fromFunction = function.annotationsNamed(Names.SWAGGER_TAG).mapNotNull { it.string("name") }
-        val fromClass = controller.annotationsNamed(Names.SWAGGER_TAG).mapNotNull { it.string("name") }
+        val fromFunction = function.annotationsNamed(Names.DOC_TAG).mapNotNull { it.string("name") }
+        val fromClass = controller.annotationsNamed(Names.DOC_TAG).mapNotNull { it.string("name") }
         val names = (fromFunction + fromClass).distinct()
         return names.ifEmpty { listOf(humanize(controller.simpleName.asString().removeSuffix("Api"))) }
     }
 
     private fun hiddenParameter(parameter: KSValueParameter): Boolean =
-        parameter.annotation(Names.SWAGGER_PARAMETER)?.bool("hidden") == true ||
+        parameter.annotation(Names.DOC_PARAMETER)?.bool("hidden") == true ||
             parameter.name?.asString() in HIDDEN_PARAMETER_NAMES
 
     private fun operationId(
@@ -520,8 +520,8 @@ internal class ControllerScanner(
     private fun includedPackage(packageName: String): Boolean =
         scanPackages.isEmpty() || scanPackages.any { packageName == it || packageName.startsWith("$it.") }
 
-    private fun deprecated(function: KSFunctionDeclaration, swagger: KSAnnotation?): Boolean {
-        if (swagger?.bool("deprecated") == true) return true
+    private fun deprecated(function: KSFunctionDeclaration, doc: KSAnnotation?): Boolean {
+        if (doc?.bool("deprecated") == true) return true
         return function.annotations.any { annotation ->
             val name = annotation.annotationType.resolve().declaration.qualifiedName?.asString()
             name == "kotlin.Deprecated" || name == "java.lang.Deprecated"
@@ -530,8 +530,7 @@ internal class ControllerScanner(
 
     private fun ignored(annotated: KSAnnotated): Boolean =
         annotated.annotation(Names.RISS_IGNORE) != null ||
-            annotated.annotation(Names.SWAGGER_HIDDEN) != null ||
-            annotated.annotation(Names.SWAGGER_OPERATION)?.bool("hidden") == true
+            annotated.annotation(Names.DOC_OPERATION)?.bool("hidden") == true
 
     private fun ignoredParameter(parameter: KSValueParameter): Boolean {
         val qualified = parameter.type.resolve().declaration.qualifiedName?.asString() ?: return false
@@ -564,11 +563,11 @@ internal class ControllerScanner(
             .map { it.groupValues[1] }
             .toSet()
 
-    private fun style(swagger: KSAnnotation?): String? =
-        swagger?.enumName("style")?.lowercase()?.takeIf { it != "default" }
+    private fun style(doc: KSAnnotation?): String? =
+        doc?.enumName("style")?.lowercase()?.takeIf { it != "default" }
 
-    private fun explode(swagger: KSAnnotation?): Boolean? =
-        when (swagger?.enumName("explode")) {
+    private fun explode(doc: KSAnnotation?): Boolean? =
+        when (doc?.enumName("explode")) {
             "TRUE" -> true
             "FALSE" -> false
             else -> null

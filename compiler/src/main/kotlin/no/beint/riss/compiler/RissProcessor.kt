@@ -70,6 +70,11 @@ private class RissProcessor(
                         .filter { it.authorized }
                         .map { "${it.method.uppercase()} ${it.path}" }
                         .toSet()
+                    val openApi = documentAnnotation?.bool("openApi") != false
+                    val agents = documentAnnotation?.bool("agents") == true
+                    if (!openApi && !agents) {
+                        diagnostics.error("RISS-OUTPUT", "enable AgentsAPI or OpenAPI on @RissDocument", documentType)
+                    }
                     if (diagnostics.isEmpty() && options.lint.enabled) {
                         Lint(options.lint).check(assembled.document, diagnostics, authorizedOperations)
                     }
@@ -80,7 +85,7 @@ private class RissProcessor(
                         return emptyList()
                     }
                     SpecEmitter(codeGenerator, options.generatedPackage, options.registryName)
-                        .emit(assembled, operations.takeIf { documentAnnotation?.bool("agents") == true })
+                        .emit(assembled, openApi, operations.takeIf { agents })
                 }
             } else if (diagnostics.problems.isNotEmpty()) {
                 diagnostics.problems.forEach { problem ->

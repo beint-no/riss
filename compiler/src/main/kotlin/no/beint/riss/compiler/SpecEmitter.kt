@@ -10,28 +10,20 @@ internal class SpecEmitter(
     private val generatedPackage: String,
     private val registryName: String,
 ) {
-    fun emit(assembled: AssembledDocument, agents: List<ScannedOperation>?) {
+    fun emit(assembled: AssembledDocument, openApi: Boolean, agents: List<ScannedOperation>?) {
         val (document, files, specName, globals) = assembled
         val dependencies = Dependencies(aggregating = true, *files.toTypedArray())
-        val json = OpenApiWriter.write(document, globals)
         if (agents != null) {
             codeGenerator.createNewFile(dependencies, generatedPackage, "$registryName.agents", "json").use {
                 it.write(AgentsApiWriter.write(document, globals, agents))
             }
         }
-        codeGenerator.createNewFile(
-            dependencies = dependencies,
-            packageName = generatedPackage,
-            fileName = registryName,
-            extensionName = "json",
-        ).use { it.write(json) }
-        codeGenerator.createNewFile(
-            dependencies = dependencies,
-            packageName = generatedPackage,
-            fileName = "$registryName.json",
-            extensionName = "gz",
-        ).use { resource ->
-            GZIPOutputStream(resource).use { it.write(json) }
+        if (openApi) {
+            val json = OpenApiWriter.write(document, globals)
+            codeGenerator.createNewFile(dependencies, generatedPackage, registryName, "json").use { it.write(json) }
+            codeGenerator.createNewFile(dependencies, generatedPackage, "$registryName.json", "gz").use { resource ->
+                GZIPOutputStream(resource).use { it.write(json) }
+            }
         }
         codeGenerator.createNewFile(
             dependencies = dependencies,
@@ -47,29 +39,22 @@ internal class SpecEmitter(
             output.appendLine("import no.beint.riss.SpecSet;")
             output.appendLine()
             output.appendLine("public final class $registryName implements SpecSet {")
-            output.appendLine("    private static final byte[] JSON = load(\"$registryName.json\", true);")
             output.appendLine()
             output.appendLine("    @Override")
             output.appendLine("    public String name() {")
             output.appendLine("        return \"${escape(specName)}\";")
             output.appendLine("    }")
             output.appendLine()
-            output.appendLine("    @Override")
-            output.appendLine("    public byte[] json() {")
-            output.appendLine("        return JSON;")
-            output.appendLine("    }")
-            output.appendLine()
-            if (agents != null) {
-                output.appendLine("    public byte[] agentsJson() {")
-                output.appendLine("        return load(\"$registryName.agents.json\", true);")
-                output.appendLine("    }")
+            if (openApi) {
+                output.appendLine("    private static final byte[] JSON = load(\"$registryName.json\", true);")
+                output.appendLine("    @Override public byte[] json() { return JSON; }")
+                output.appendLine("    @Override public byte[] gzipJson() { return load(\"$registryName.json.gz\", false); }")
                 output.appendLine()
             }
-            // Leave off @Override so generated sources can also compile against older runtimes.
-            output.appendLine("    public byte[] gzipJson() {")
-            output.appendLine("        return load(\"$registryName.json.gz\", false);")
-            output.appendLine("    }")
-            output.appendLine()
+            if (agents != null) {
+                output.appendLine("    @Override public byte[] agentsJson() { return load(\"$registryName.agents.json\", true); }")
+                output.appendLine()
+            }
             output.appendLine("    private static byte[] load(String resource, boolean required) {")
             output.appendLine("        try (InputStream in = $registryName.class.getResourceAsStream(resource)) {")
             output.appendLine("            if (in == null) {")

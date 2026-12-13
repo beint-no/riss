@@ -24,13 +24,12 @@ do not acquire MCP dependencies, processing, endpoints, or configuration.
 ```kotlin
 plugins {
     kotlin("jvm")
-    id("no.beint.riss") version "0.8.0"
+    id("no.beint.riss") version "0.9.0"
 }
 ```
 
 Declare document metadata on a dedicated type. That type is the source of truth for
-scan packages, paths, and document name. Existing swagger annotations on controllers
-and DTOs are read as input.
+scan packages, paths, and document name. Use source annotations from `no.beint.riss.doc` on controllers and DTOs.
 
 ```kotlin
 @RissDocument(
@@ -109,11 +108,8 @@ violations to `build/riss/lint-violations.txt`.
 - `mcp`: independent, dependency-free MCP compiler, runtime, HTTP and stdio transports
 - `example`: Spring Boot application used as the integration test
 
-## Swagger annotations
+## Upgrading to 0.9
 
-The Gradle plugin supplies `swagger-annotations-jakarta` as a `compileOnly` dependency
-for existing `@Operation`, `@Schema`, `@Parameter`, and response documentation. Riss
-reads these annotations through KSP without linking its compiler or runtime to the
-Swagger package. They do not need to be shipped with the application. Keep them when
-migrating an existing documented API; removing them discards metadata that Riss
-cannot infer from controller signatures.
+Riss now owns its documentation annotations. Replace Swagger imports for `Operation`, `Parameter`, `Schema`, `Tag`, `ApiResponse` and related types with `no.beint.riss.doc`. Use `Body` for request body documentation and `RissIgnore` for exclusions. Declare document metadata and security on the document type with the Riss annotations. The plugin no longer supplies or reads Swagger annotations. Review the generated catalog when migrating. Documentation annotations have source retention and do not enforce validation or authorization.
+
+Use `@RissDocument(agents = true, openApi = false, ...)` to produce just AgentsAPI. Set `riss.openapi-enabled=false` in Spring Boot to omit the bundled OpenAPI routes and UI while retaining validation. See [AgentsAPI](AgentsAPI.md) for discovery and MCP.

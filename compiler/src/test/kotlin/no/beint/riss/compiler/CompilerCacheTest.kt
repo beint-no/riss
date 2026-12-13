@@ -101,9 +101,9 @@ class CompilerCacheTest {
         }
         AnnotationIndex.reset()
         try {
-            assertNull(host.annotation(Names.SWAGGER_REQUEST_BODY))
+            assertNull(host.annotation(Names.DOC_REQUEST_BODY))
             assertSame(springRequestBody, host.annotation(Names.REQUEST_BODY))
-            assertNull(host.annotation(Names.SWAGGER_REQUEST_BODY))
+            assertNull(host.annotation(Names.DOC_REQUEST_BODY))
             assertEquals(1, resolutions.get())
             assertEquals("org.springframework.stereotype.Controller", Names.CONTROLLER)
         } finally {
