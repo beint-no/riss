@@ -50,7 +50,7 @@ internal class DocumentAssembler(
                 declared,
             )
         }
-        val info = info(declared, documentAnnotation)
+        val info = info(documentAnnotation)
         val paths = linkedMapOf<String, PathItem>()
         val tags = linkedMapOf<String, Tag>()
         val headers = headers(declared)
@@ -89,7 +89,7 @@ internal class DocumentAssembler(
         tags.values.forEach(builder::tag)
         schemas.components().forEach(builder::schema)
         securitySchemes(declared).forEach { (name, scheme) -> builder.securityScheme(name, scheme) }
-        securityRequirements(declared, documentAnnotation).forEach(builder::security)
+        securityRequirements(documentAnnotation).forEach(builder::security)
         servers(declared).forEach(builder::server)
         val files = (operations.mapNotNull { it.file } + listOfNotNull(declared?.containingFile)).distinct()
         val globals = SharedFields(
@@ -101,20 +101,17 @@ internal class DocumentAssembler(
         return AssembledDocument(builder.build(), files, specName, globals)
     }
 
-    private fun info(declared: KSClassDeclaration?, annotation: KSAnnotation?): Info {
-        val swagger = declared?.annotation(Names.SWAGGER_OPENAPI)?.annotation("info")
+    private fun info(annotation: KSAnnotation?): Info {
         val title = annotation?.string("title")
-            ?: swagger?.string("title")
             ?: options.title
             ?: "API"
         val version = annotation?.string("version")
-            ?: swagger?.string("version")
             ?: options.version
-        val description = annotation?.string("description") ?: swagger?.string("description")
+        val description = annotation?.string("description")
         val contact = Contact.of(
-            annotation?.string("contactName") ?: swagger?.annotation("contact")?.string("name"),
-            annotation?.string("contactEmail") ?: swagger?.annotation("contact")?.string("email"),
-            annotation?.string("contactUrl") ?: swagger?.annotation("contact")?.string("url"),
+            annotation?.string("contactName"),
+            annotation?.string("contactEmail"),
+            annotation?.string("contactUrl"),
         )
         return Info(title, version, description, contact)
     }
@@ -240,39 +237,11 @@ internal class DocumentAssembler(
                 )
             }
         }
-        declared?.annotationsNamed(Names.SWAGGER_SECURITY_SCHEME)?.forEach { annotation ->
-            val name = annotation.string("name") ?: return@forEach
-            schemes.putIfAbsent(
-                name,
-                SecurityScheme(
-                    swaggerSchemeType(annotation),
-                    annotation.string("description"),
-                    annotation.string("scheme"),
-                    annotation.string("bearerFormat"),
-                    annotation.string("paramName"),
-                    annotation.enumName("in")?.lowercase(),
-                ),
-            )
-        }
         return schemes
     }
 
-    private fun securityRequirements(
-        declared: KSClassDeclaration?,
-        annotation: KSAnnotation?,
-    ): List<SecurityRequirement> {
-        val names = annotation?.strings("security").orEmpty()
-        if (names.isNotEmpty()) {
-            return names.map(SecurityRequirement::of)
-        }
-        val swagger = declared?.annotation(Names.SWAGGER_OPENAPI)?.annotations("security").orEmpty()
-        if (swagger.isNotEmpty()) {
-            return swagger.mapNotNull { requirement ->
-                requirement.string("name")?.let(SecurityRequirement::of)
-            }
-        }
-        return emptyList()
-    }
+    private fun securityRequirements(annotation: KSAnnotation?): List<SecurityRequirement> =
+        annotation?.strings("security").orEmpty().map(SecurityRequirement::of)
 
     private fun headers(declared: KSClassDeclaration?): List<GlobalHeader> =
         declared?.annotationsNamed(Names.RISS_GLOBAL_HEADER).orEmpty().map { annotation ->
@@ -307,18 +276,9 @@ internal class DocumentAssembler(
         name: String,
     ): String? =
         declared?.annotationsNamed(Names.RISS_TAG)?.firstOrNull { it.string("name") == name }?.string("description")
-            ?: controller.annotationsNamed(Names.SWAGGER_TAG)
+            ?: controller.annotationsNamed(Names.DOC_TAG)
                 .firstOrNull { it.string("name") == name }
                 ?.string("description")
-
-    private fun swaggerSchemeType(annotation: KSAnnotation): String =
-        when (annotation.enumName("type")) {
-            "HTTP" -> "http"
-            "APIKEY" -> "apiKey"
-            "OAUTH2" -> "oauth2"
-            "OPENIDCONNECT" -> "openIdConnect"
-            else -> annotation.string("type") ?: "http"
-        }
 
     private fun validateRefs(paths: Map<String, PathItem>, declared: KSClassDeclaration?) {
         val known = schemas.components().keys

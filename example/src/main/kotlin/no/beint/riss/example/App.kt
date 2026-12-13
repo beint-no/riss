@@ -3,13 +3,13 @@ package no.beint.riss.example
 import kotlin.Deprecated as Legacy
 
 import com.fasterxml.jackson.annotation.JsonValue
-import io.swagger.v3.oas.annotations.Operation
-import io.swagger.v3.oas.annotations.Parameter
-import io.swagger.v3.oas.annotations.media.ArraySchema
-import io.swagger.v3.oas.annotations.media.Schema
-import io.swagger.v3.oas.annotations.responses.ApiResponse
-import io.swagger.v3.oas.annotations.responses.ApiResponses
-import io.swagger.v3.oas.annotations.tags.Tag
+import no.beint.riss.doc.Operation
+import no.beint.riss.doc.Parameter
+import no.beint.riss.doc.ArraySchema
+import no.beint.riss.doc.Schema
+import no.beint.riss.doc.ApiResponse
+import no.beint.riss.doc.ApiResponses
+import no.beint.riss.doc.Tag
 import no.beint.riss.validation.DecimalMax
 import no.beint.riss.validation.DecimalMin
 import no.beint.riss.validation.Max

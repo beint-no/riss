@@ -6,14 +6,13 @@ import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.plugins.JavaPluginExtension;
-import org.gradle.api.tasks.Copy;
+import org.gradle.api.tasks.Sync;
 import org.gradle.api.tasks.SourceSet;
 
 import javax.lang.model.SourceVersion;
 import java.util.Locale;
 
 public final class RissPlugin implements Plugin<Project> {
-    public static final String SWAGGER_ANNOTATIONS = "io.swagger.core.v3:swagger-annotations-jakarta:2.2.56";
 
     @Override
     public void apply(Project project) {
@@ -59,7 +58,6 @@ public final class RissPlugin implements Plugin<Project> {
         var version = implementationVersion(project);
         project.getDependencies().add("implementation", "no.beint.riss:spring:" + version);
         project.getDependencies().add("ksp", "no.beint.riss:compiler:" + version);
-        project.getDependencies().add("compileOnly", SWAGGER_ANNOTATIONS);
 
         var classpathFile = project.getLayout().getBuildDirectory().file("riss/classpath.txt");
         var ksp = project.getExtensions().getByType(KspExtension.class);
@@ -106,9 +104,9 @@ public final class RissPlugin implements Plugin<Project> {
 
         project.getTasks().withType(KspAATask.class).configureEach(task -> task.dependsOn(writeClasspath));
         var kspKotlin = project.getTasks().withType(KspAATask.class).matching(task -> task.getName().equals("kspKotlin"));
-        project.getTasks().register("rissSpec", Copy.class, task -> {
+        project.getTasks().register("rissSpec", Sync.class, task -> {
             task.setGroup("build");
-            task.setDescription("Copies the compiled OpenAPI JSON to build/riss/spec");
+            task.setDescription("Copies the compiled documentation to build/riss/spec");
             task.from(project.getLayout().getBuildDirectory().dir("generated/ksp/main/resources"));
             task.include("**/*.json");
             task.into(project.getLayout().getBuildDirectory().dir("riss/spec"));
@@ -116,7 +114,7 @@ public final class RissPlugin implements Plugin<Project> {
         });
         project.getTasks().register("rissCheck", task -> {
             task.setGroup("verification");
-            task.setDescription("Compiles the Riss OpenAPI document");
+            task.setDescription("Compiles the Riss documents");
             task.dependsOn(kspKotlin);
         });
     }

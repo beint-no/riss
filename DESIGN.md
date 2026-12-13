@@ -20,13 +20,13 @@ JSON Schema uses the 2020-12 dialect. Nullable values use a `type` array that in
 ## Compilation
 
 1. The Gradle plugin applies KSP and points it at the application sources.
-2. The compiler finds `@RestController` mappings, `@RissDocument` metadata, and swagger-core annotations used as documentation input.
+2. The compiler finds `@RestController` mappings, `@RissDocument` metadata, and native Riss annotations used as documentation input.
 3. It builds component schemas from Kotlin and Java types, Bean Validation, Jackson names, and `@Schema`.
 4. Named string and object schemas, global headers, default responses and security schemes are read from Riss annotations.
 5. Unknown `$ref`s, `Any`/`Object` as a request or response root, non-String map keys, missing path variables and unreadable `@JsonValue` enums fail compilation. Nested `Any`, `Object`, `JsonNode` and unbound type parameters are emitted as unconstrained JSON Schema. Generic types such as `Page<Invoice>` become distinct component schemas. Sealed types become `oneOf` their visible subclasses.
 6. A built-in deterministic writer emits the JSON with sorted object keys next to a generated `SpecSet` and a service-loader registration.
 
-The compiler may read swagger annotations. It never depends on swagger-core, swagger-models or Jackson.
+The compiler reads source annotations in no.beint.riss.doc. AgentsAPI-only builds skip OpenAPI serialization and compression.
 The runtime serves the finished bytes.
 
 ## Runtime

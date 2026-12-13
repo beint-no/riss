@@ -39,7 +39,7 @@ public class RissController {
     }
 
     RissController(List<SpecSet> specs, RissProperties properties) {
-        this.specs = List.copyOf(specs);
+        this.specs = specs.stream().filter(spec -> spec.json() != null).toList();
         this.properties = properties;
         var encoded = new LinkedHashMap<String, RissSpecResponse.Encoded>();
         for (var spec : this.specs) {

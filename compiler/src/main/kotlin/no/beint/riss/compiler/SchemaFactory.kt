@@ -45,13 +45,13 @@ internal class SchemaFactory(
         vararg annotated: KSAnnotated?,
         usage: SchemaUsage = SchemaUsage.NESTED,
         bindings: Bindings = Bindings.EMPTY,
-        swagger: KSAnnotation? = swaggerSchema(*annotated),
+        doc: KSAnnotation? = docSchema(*annotated),
     ): Schema {
         val sources = annotated.filterNotNull()
         val resolved = unwrap(bindings.resolve(type), bindings)
         // A ref on a collection describes its items; the item recursion below applies it.
-        swagger?.string("ref")?.takeIf { resolved.isError || !isCollection(resolved) }?.let {
-            return applySwagger(applyNullability(Schema.ref(normalizeRef(it)), type), swagger)
+        doc?.string("ref")?.takeIf { resolved.isError || !isCollection(resolved) }?.let {
+            return applyDoc(applyNullability(Schema.ref(normalizeRef(it)), type), doc)
         }
         if (resolved.isError || resolved.declaration.simpleName.asString() == "<ERROR>") {
             diagnostics.error("RISS-TYPE", location, "unresolved type", type.declaration)
@@ -59,36 +59,36 @@ internal class SchemaFactory(
         }
         val declaration = resolved.declaration
         if (declaration is KSTypeParameter || isStarLike(resolved)) {
-            return untyped(resolved, location, usage, sources, swagger)
+            return untyped(resolved, location, usage, sources, doc)
         }
         val qualified = declaration.qualifiedName?.asString() ?: declaration.simpleName.asString()
         if (qualified in ANY_TYPES || qualified in JSON_TREES) {
-            return untyped(resolved, location, usage, sources, swagger, qualified)
+            return untyped(resolved, location, usage, sources, doc, qualified)
         }
         if (isCollection(resolved)) {
-            val arrayAnnotation = sources.firstNotNullOfOrNull { it.annotation(Names.SWAGGER_ARRAY_SCHEMA) }
-            val outerSwagger = sources.firstNotNullOfOrNull { it.annotation(Names.SWAGGER_SCHEMA) }
+            val arrayAnnotation = sources.firstNotNullOfOrNull { it.annotation(Names.DOC_ARRAY_SCHEMA) }
+            val outerDoc = sources.firstNotNullOfOrNull { it.annotation(Names.DOC_SCHEMA) }
                 ?: arrayAnnotation?.annotation("arraySchema")
-                ?: swagger.takeIf { arrayAnnotation == null }
-            val itemSwagger = arrayAnnotation?.annotation("schema")
-            val itemRef = outerSwagger?.string("ref")
+                ?: doc.takeIf { arrayAnnotation == null }
+            val itemDoc = arrayAnnotation?.annotation("schema")
+            val itemRef = outerDoc?.string("ref")
             val argument = resolved.arguments.firstOrNull()
             val itemType = argument?.takeUnless { it.variance == Variance.STAR }?.type
             val items = when {
                 itemType != null -> {
                     val resolvedItem = itemType.resolve()
-                    val directItemSwagger = swaggerSchema(itemType) ?: itemSwagger
-                    if (directItemSwagger == null && itemRef != null) {
+                    val directItemDoc = docSchema(itemType) ?: itemDoc
+                    if (directItemDoc == null && itemRef != null) {
                         applyNullability(Schema.ref(normalizeRef(itemRef)), resolvedItem)
                     } else {
-                        schema(resolvedItem, location, itemType, bindings = bindings, swagger = directItemSwagger)
+                        schema(resolvedItem, location, itemType, bindings = bindings, doc = directItemDoc)
                     }
                 }
                 itemRef != null -> Schema.ref(normalizeRef(itemRef))
                 else -> Schema.unconstrained()
             }
             return applyNullability(
-                applyConstraints(Schema.builder().type("array").items(items).build(), sources, outerSwagger),
+                applyConstraints(Schema.builder().type("array").items(items).build(), sources, outerDoc),
                 resolved,
             )
         }
@@ -105,10 +105,10 @@ internal class SchemaFactory(
                         .additionalProperties(schema(value, location, valueRef, bindings = bindings))
                         .build()
             }
-            return applyNullability(applyConstraints(additional, sources, swagger), resolved)
+            return applyNullability(applyConstraints(additional, sources, doc), resolved)
         }
         primitive(qualified, resolved)?.let { primitive ->
-            return applyNullability(applyConstraints(primitive, sources, swagger), resolved)
+            return applyNullability(applyConstraints(primitive, sources, doc), resolved)
         }
         val classDeclaration = declaration as? KSClassDeclaration
             ?: run {
@@ -121,7 +121,7 @@ internal class SchemaFactory(
                 return applyNullability(
                     schema(
                         underlying, location, classDeclaration, *sources.toTypedArray(), usage = usage, bindings = bindings,
-                        swagger = swaggerSchema(classDeclaration) ?: swagger,
+                        doc = docSchema(classDeclaration) ?: doc,
                     ),
                     resolved,
                 )
@@ -133,33 +133,33 @@ internal class SchemaFactory(
             }
         }
         if (classDeclaration.classKind == ClassKind.ENUM_CLASS) {
-            return applyNullability(enumSchema(classDeclaration, location, swagger), resolved)
+            return applyNullability(enumSchema(classDeclaration, location, doc), resolved)
         }
         if (Modifier.SEALED in classDeclaration.modifiers) {
             return applyRefMetadata(
                 applyNullability(sealedSchema(classDeclaration, location, resolved, bindings), resolved),
-                swagger,
+                doc,
             )
         }
-        val implementation = swagger?.type("implementation")
+        val implementation = doc?.type("implementation")
         val implementationName = implementation?.declaration?.qualifiedName?.asString()
         if (implementation != null &&
             implementationName != null &&
             implementationName != qualified &&
             implementationName !in IGNORE_IMPLEMENTATIONS
         ) {
-            return schema(implementation, location, *sources.toTypedArray(), usage = usage, bindings = bindings, swagger = swagger)
+            return schema(implementation, location, *sources.toTypedArray(), usage = usage, bindings = bindings, doc = doc)
         }
         val nextBindings = bindings.enter(classDeclaration, resolved)
         val name = componentName(classDeclaration, resolved, nextBindings)
         if (name in inProgress || name in components) {
-            return applyRefMetadata(applyNullability(Schema.ref(componentRef(name)), resolved), swagger)
+            return applyRefMetadata(applyNullability(Schema.ref(componentRef(name)), resolved), doc)
         }
         inProgress += name
         val built = objectSchema(classDeclaration, location, nextBindings)
         components.putIfAbsent(name, built)
         inProgress -= name
-        return applyRefMetadata(applyNullability(Schema.ref(componentRef(name)), resolved), swagger)
+        return applyRefMetadata(applyNullability(Schema.ref(componentRef(name)), resolved), doc)
     }
 
     fun unwrap(type: KSType, bindings: Bindings = Bindings.EMPTY): KSType {
@@ -176,7 +176,7 @@ internal class SchemaFactory(
         location: String,
         usage: SchemaUsage,
         sources: List<KSAnnotated>,
-        swagger: KSAnnotation?,
+        doc: KSAnnotation?,
         qualified: String? = type.declaration.qualifiedName?.asString(),
     ): Schema {
         if (usage == SchemaUsage.ROOT &&
@@ -190,7 +190,7 @@ internal class SchemaFactory(
                 type.declaration,
             )
         }
-        return applyNullability(applyConstraints(Schema.unconstrained(), sources, swagger), type)
+        return applyNullability(applyConstraints(Schema.unconstrained(), sources, doc), type)
     }
 
     private fun sealedSchema(
@@ -224,7 +224,7 @@ internal class SchemaFactory(
             )
         }
         val built = Schema.builder()
-            .description(swaggerSchema(declaration)?.string("description"))
+            .description(docSchema(declaration)?.string("description"))
             .oneOf(variants)
             .build()
         components.putIfAbsent(name, built)
@@ -241,7 +241,7 @@ internal class SchemaFactory(
 
     private fun objectSchema(declaration: KSClassDeclaration, location: String, bindings: Bindings): Schema {
         val builder = Schema.builder().type("object")
-        swaggerSchema(declaration)?.string("description")?.let(builder::description)
+        docSchema(declaration)?.string("description")?.let(builder::description)
         val properties = properties(declaration)
         properties.forEach { property ->
             val propertyLocation = "${declaration.qualified()}.${property.name}"
@@ -273,7 +273,7 @@ internal class SchemaFactory(
     private fun enumSchema(
         declaration: KSClassDeclaration,
         location: String,
-        swagger: KSAnnotation?,
+        doc: KSAnnotation?,
     ): Schema {
         val jsonValue = jsonValueType(declaration)
         val propertyName = jsonValuePropertyName(declaration)
@@ -292,7 +292,7 @@ internal class SchemaFactory(
         val builder = Schema.builder()
             .type(primitiveKind(jsonValue?.declaration?.qualifiedName?.asString()) ?: "string")
             .enumValues(values)
-        (swagger?.string("description") ?: swaggerSchema(declaration)?.string("description"))?.let(builder::description)
+        (doc?.string("description") ?: docSchema(declaration)?.string("description"))?.let(builder::description)
         return builder.build()
     }
 
@@ -369,7 +369,7 @@ internal class SchemaFactory(
         if (sources.any(::validatedNonNull)) {
             return true
         }
-        when (sources.firstNotNullOfOrNull { it.annotation(Names.SWAGGER_SCHEMA)?.enumName("requiredMode") }) {
+        when (sources.firstNotNullOfOrNull { it.annotation(Names.DOC_SCHEMA)?.enumName("requiredMode") }) {
             "REQUIRED" -> return true
             "NOT_REQUIRED" -> return false
         }
@@ -390,7 +390,7 @@ internal class SchemaFactory(
     private fun ignored(annotated: KSAnnotated): Boolean =
         has(annotated, Names.JSON_IGNORE) ||
             has(annotated, Names.TOOLS_JSON_IGNORE) ||
-            annotated.annotation(Names.SWAGGER_SCHEMA)?.bool("hidden") == true
+            annotated.annotation(Names.DOC_SCHEMA)?.bool("hidden") == true
 
     private fun ignoredName(name: String): Boolean =
         name == "Companion" || COMPONENT_PROPERTY.matches(name)
@@ -400,11 +400,11 @@ internal class SchemaFactory(
     private fun applyNullability(schema: Schema, type: KSType): Schema =
         if (type.nullability == Nullability.NULLABLE) schema.nullable() else schema
 
-    private fun applyRefMetadata(schema: Schema, swagger: KSAnnotation?): Schema {
-        swagger ?: return schema
-        val description = swagger.string("description")
-        val defaultValue = swagger.string("defaultValue")
-        val example = swagger.string("example")
+    private fun applyRefMetadata(schema: Schema, doc: KSAnnotation?): Schema {
+        doc ?: return schema
+        val description = doc.string("description")
+        val defaultValue = doc.string("defaultValue")
+        val example = doc.string("example")
         if (description == null && defaultValue == null && example == null) return schema
         val builder = schema.toBuilder()
         description?.let(builder::description)
@@ -416,9 +416,9 @@ internal class SchemaFactory(
     private fun applyConstraints(
         schema: Schema,
         sources: List<KSAnnotated>,
-        swagger: KSAnnotation?,
+        doc: KSAnnotation?,
     ): Schema {
-        val next = applySwagger(schema, swagger)
+        val next = applyDoc(schema, doc)
         if (sources.isEmpty()) return next
         val builder = next.toBuilder()
         val types = next.types()
@@ -505,23 +505,23 @@ internal class SchemaFactory(
         return builder.build()
     }
 
-    private fun applySwagger(
+    private fun applyDoc(
         schema: Schema,
-        swagger: KSAnnotation?,
+        doc: KSAnnotation?,
     ): Schema {
-        swagger ?: return schema
+        doc ?: return schema
         val builder = schema.toBuilder()
-        swagger.string("description")?.let(builder::description)
-        swagger.string("example")?.let(builder::example)
-        swagger.string("format")?.let(builder::format)
-        swagger.string("pattern")?.let(builder::pattern)
-        swagger.string("defaultValue")?.let(builder::defaultValue)
-        swagger.int("minLength")?.takeIf { it > 0 }?.let(builder::minLength)
-        swagger.int("maxLength")?.takeIf { it > 0 && it < Int.MAX_VALUE }?.let(builder::maxLength)
-        swagger.string("minimum")?.let { builder.minimum(BigDecimal(it)) }
-        swagger.string("maximum")?.let { builder.maximum(BigDecimal(it)) }
-        swagger.double("multipleOf")?.takeIf { it > 0 }?.let { builder.multipleOf(BigDecimal.valueOf(it)) }
-        val allowable = swagger.strings("allowableValues")
+        doc.string("description")?.let(builder::description)
+        doc.string("example")?.let(builder::example)
+        doc.string("format")?.let(builder::format)
+        doc.string("pattern")?.let(builder::pattern)
+        doc.string("defaultValue")?.let(builder::defaultValue)
+        doc.int("minLength")?.takeIf { it > 0 }?.let(builder::minLength)
+        doc.int("maxLength")?.takeIf { it > 0 && it < Int.MAX_VALUE }?.let(builder::maxLength)
+        doc.string("minimum")?.let { builder.minimum(BigDecimal(it)) }
+        doc.string("maximum")?.let { builder.maximum(BigDecimal(it)) }
+        doc.double("multipleOf")?.takeIf { it > 0 }?.let { builder.multipleOf(BigDecimal.valueOf(it)) }
+        val allowable = doc.strings("allowableValues")
         if (allowable.isNotEmpty()) {
             builder.enumValues(allowable)
         }
@@ -689,8 +689,8 @@ internal class SchemaFactory(
         has(annotated, Names.JSON_VALUE) || has(annotated, Names.TOOLS_JSON_VALUE)
 
     private fun componentName(declaration: KSClassDeclaration, type: KSType, bindings: Bindings): String {
-        val swaggerName = swaggerSchema(declaration)?.string("name")
-        val base = swaggerName ?: declaration.simpleName.asString()
+        val docName = docSchema(declaration)?.string("name")
+        val base = docName ?: declaration.simpleName.asString()
         val specialized = specialize(base, declaration, type, bindings)
         val identity = declaration.qualified() + specializationKey(declaration, type, bindings)
         names[identity]?.let { return it }
@@ -753,10 +753,10 @@ internal class SchemaFactory(
         return next
     }
 
-    private fun swaggerSchema(vararg annotated: KSAnnotated?): KSAnnotation? =
+    private fun docSchema(vararg annotated: KSAnnotated?): KSAnnotation? =
         annotated.filterNotNull().firstNotNullOfOrNull { source ->
-            source.annotation(Names.SWAGGER_SCHEMA)
-                ?: source.annotation(Names.SWAGGER_ARRAY_SCHEMA)?.annotation("schema")
+            source.annotation(Names.DOC_SCHEMA)
+                ?: source.annotation(Names.DOC_ARRAY_SCHEMA)?.annotation("schema")
         }
 
     private fun normalizeRef(ref: String): String =

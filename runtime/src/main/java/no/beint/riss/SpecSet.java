@@ -1,12 +1,15 @@
 package no.beint.riss;
 
 /**
- * A compiled OpenAPI 3.1 document. Implementations are generated at compile time.
+ * Compiled API documentation. Implementations are generated at compile time.
  */
 public interface SpecSet {
     String name();
 
-    byte[] json();
+    /** Returns OpenAPI JSON, or null for an AgentsAPI-only document. */
+    default byte[] json() {
+        return null;
+    }
 
     /** Returns the standalone AgentsAPI catalog when enabled for this document. */
     default byte[] agentsJson() {

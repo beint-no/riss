@@ -293,6 +293,46 @@ class RissPluginIntegrationTest {
         runner("kspKotlin").build();
     }
 
+    @Test
+    void agentsOnlyWritesOneCatalogAndRejectsMissingOutputs() throws IOException {
+        writeSettings("agents-test");
+        writeFile("build.gradle.kts", """
+                plugins {
+                    kotlin("jvm")
+                    id("no.beint.riss")
+                }
+                group = "no.example"
+                kotlin { jvmToolchain(27) }
+                """);
+        var source = """
+                package no.example
+                import no.beint.riss.RissDocument
+                import no.beint.riss.doc.Operation
+                import org.springframework.web.bind.annotation.GetMapping
+                import org.springframework.web.bind.annotation.RestController
+
+                @RissDocument(title = "Example", agents = true, openApi = false, scanPackages = ["no.example"])
+                class Docs
+
+                @RestController
+                class StatusApi {
+                    @Operation(summary = "Check availability")
+                    @GetMapping("/status")
+                    fun status(): String = "ok"
+                }
+                """;
+        var file = "src/main/kotlin/no/example/Api.kt";
+        writeFile(file, source);
+        runner("rissSpec", "compileJava").build();
+        try (var files = Files.walk(projectDir.resolve("build/riss/spec"))) {
+            var documents = files.filter(Files::isRegularFile).toList();
+            assertTrue(documents.size() == 1 && documents.getFirst().endsWith("RissSpec.agents.json"));
+            assertTrue(Files.readString(documents.getFirst()).contains("Check availability"));
+        }
+        writeFile(file, source.replace("agents = true", "agents = false"));
+        assertTrue(runner("kspKotlin").buildAndFail().getOutput().contains("RISS-OUTPUT"));
+    }
+
     private GradleRunner runner(String... args) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())
