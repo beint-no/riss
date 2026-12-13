@@ -11,19 +11,26 @@ import java.util.Optional;
 
 /** Read-only discovery over one trusted, compiled AgentsAPI catalog. No HTTP or execution privileges. */
 public final class AgentsApi {
-    private record Entry(String id, String primary, String secondary, List<String> topics, List<String> scopes,
+    private record Entry(String id, String method, String path, String primary, String secondary, List<String> topics, List<String> scopes,
                          List<Object> row) {
         boolean matches(String topic, String scope) {
             return (scope.isEmpty() || scope.equals("all") || scopes.contains(scope))
                     && (topic.isEmpty() || topics.contains(topic));
         }
 
-        int score(List<String> tokens) {
+        int score(List<String> tokens, boolean route) {
+            // An explicit verb and path identify one route. In prose, "post" may name the resource.
+            if (route) {
+                if (!method.equalsIgnoreCase(tokens.getFirst())) return -1;
+                var prefix = tokens.getLast();
+                if (path.equalsIgnoreCase(prefix)) return 1;
+                return path.regionMatches(true, 0, prefix, 0, prefix.length()) ? 0 : -1;
+            }
             int score = 0;
             for (var token : tokens) {
                 if (id.equalsIgnoreCase(token)) score += 10;
                 else if (primary.contains(token)) score += 3;
-                else if (secondary.contains(token)) score++;
+                else if (secondary.contains(token) || method.equalsIgnoreCase(token)) score++;
                 else return -1;
             }
             return score;
@@ -58,11 +65,11 @@ public final class AgentsApi {
             var names = Json.list(card.getOrDefault("topics", List.of())).stream().map(Json::string).toList();
             var scopes = Json.list(card.getOrDefault("scopes", List.of())).stream().map(Json::string).toList();
             groups.add(scopes, names);
-            var primary = String.join(" ", id, method, path, title.toString(),
+            var primary = String.join(" ", id, path, title.toString(),
                     String.join(" ", names), card.getOrDefault("keywords", "").toString());
             var effects = card.getOrDefault("effects", List.of());
             List<Object> row = scoped ? List.of(id, method, path, title, effects, scopes) : List.of(id, method, path, title, effects);
-            index.add(new Entry(id, primary.toLowerCase(Locale.ROOT),
+            index.add(new Entry(id, method, path, primary.toLowerCase(Locale.ROOT),
                     card.getOrDefault("description", "").toString().toLowerCase(Locale.ROOT),
                     names, scopes, row));
         });
@@ -113,10 +120,15 @@ public final class AgentsApi {
             }
         } else {
             record Match(Entry entry, int score) {}
+            boolean route = tokens.size() == 2 && tokens.getLast().startsWith("/") &&
+                    switch (tokens.getFirst()) {
+                        case "get", "post", "put", "patch", "delete", "head", "options", "trace" -> true;
+                        default -> false;
+                    };
             var matches = new ArrayList<Match>();
             for (var entry : index) {
                 if (!entry.matches(topic, scope)) continue;
-                int score = entry.score(tokens);
+                int score = entry.score(tokens, route);
                 if (score >= 0) matches.add(new Match(entry, score));
             }
             // Stable sort preserves ID order for equal scores.

@@ -248,6 +248,22 @@ public final class McpTest {
         equal(Json.object(Json.parse(api.operation("me").orElseThrow())).get("id"), "me");
         equal(Json.object(Json.parse(api.schema("Item").orElseThrow())).get("type"), "object");
 
+        var publishing = new AgentsApi("""
+                {"agentsapi":1,"title":"Publishing","version":"1","schemas":{},"topics":{},"operations":{
+                  "createAccount":{"method":"POST","path":"/accounts"},
+                  "createPost":{"method":"POST","path":"/posts"},
+                  "listPosts":{"method":"GET","path":"/posts"},
+                  "getPost":{"method":"GET","path":"/posts/{id}"}
+                }}
+                """.getBytes(StandardCharsets.UTF_8), "/agentsapi");
+        var postRows = Json.list(Json.object(Json.parse(publishing.search("post", 0))).get("rows"));
+        equal(postRows.stream().map(r -> Json.list(r).getFirst()).toList(), List.of("createPost", "getPost", "listPosts", "createAccount"));
+        var createRows = Json.list(Json.object(Json.parse(publishing.search("create post", 0))).get("rows"));
+        equal(Json.list(createRows.getFirst()).getFirst(), "createPost");
+        var routeRows = Json.list(Json.object(Json.parse(publishing.search("GET /posts", 0))).get("rows"));
+        equal(routeRows.stream().map(r -> Json.list(r).getFirst()).toList(), List.of("listPosts", "getPost"));
+        equal(Json.list(Json.object(Json.parse(publishing.search("delete /posts", 0))).get("rows")), List.of());
+
         var unsorted = Json.object(Json.parse(bytes));
         var cards = Json.object(unsorted.get("operations"));
         cards.clear();
