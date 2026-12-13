@@ -56,10 +56,9 @@ fun main(args: Array<String>) {
 
 @RissDocument(
     name = "example",
-    agents = true,
     title = "Riss example API",
     version = "v1",
-    description = "Compile-time OpenAPI 3.1 document for the Riss example.",
+    description = "AgentsAPI catalog for the Riss example.",
     scanPackages = ["no.beint.riss.example"],
     paths = ["/api/**"],
     security = ["bearer-token"],
@@ -132,7 +131,7 @@ data class FeatureReq(
     @field:NotBlank
     val name: String,
     val description: String? = null,
-    @field:Schema(ref = "#/components/schemas/CurrencyCode")
+    @field:Schema(ref = "#/schemas/CurrencyCode")
     val currencyCode: String,
     val kind: FeatureKind,
 )
@@ -141,7 +140,7 @@ data class FeatureRes(
     val id: Int,
     val name: String,
     val description: String?,
-    @field:Schema(ref = "#/components/schemas/CurrencyCode")
+    @field:Schema(ref = "#/schemas/CurrencyCode")
     val currencyCode: String,
     val kind: FeatureKind,
 )

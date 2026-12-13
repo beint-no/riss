@@ -14,7 +14,7 @@ plugins {
 
 allprojects {
     group = "no.beint.riss"
-    version = "0.10.0"
+    version = "0.11.0"
 }
 
 tasks.register("printReleaseVersion") {
@@ -65,10 +65,10 @@ subprojects {
                 name.set("Riss ${project.name}")
                 description.set(
                     when (project.name) {
-                        "model" -> "Shared contract model for AgentsAPI and OpenAPI 3.1."
+                        "model" -> "Shared contract model for AgentsAPI."
                         "runtime" -> "Dependency-free Java runtime that serves a compiled Riss spec."
-                        "compiler" -> "KSP compiler for AgentsAPI, OpenAPI 3.1 and request validation."
-                        "spring" -> "Spring MVC validation and optional OpenAPI endpoints."
+                        "compiler" -> "KSP compiler for AgentsAPI and request validation."
+                        "spring" -> "Spring MVC request validation."
                         "gradle-plugin" -> "Gradle integration for Riss catalogs and validators."
                         "mcp" -> "AgentsAPI discovery and dependency-free MCP tools for HTTP APIs."
                         else -> "Compile-time HTTP contracts and validation for Spring MVC."

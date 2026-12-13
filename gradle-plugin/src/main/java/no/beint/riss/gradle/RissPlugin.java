@@ -64,7 +64,7 @@ public final class RissPlugin implements Plugin<Project> {
         ksp.arg("riss.package", extension.getGeneratedPackage());
         ksp.arg("riss.registry", extension.getRegistryName());
         ksp.arg("riss.validatorRegistry", extension.getValidatorRegistryName());
-        ksp.arg("riss.openApi", "true");
+        ksp.arg("riss.catalog", "true");
         ksp.arg("riss.validation", extension.getValidation().map(String::valueOf));
         ksp.arg("riss.specName", extension.getSpecName());
         ksp.arg("riss.scanPackages", extension.getScanPackages().map(values -> String.join(",", values)));

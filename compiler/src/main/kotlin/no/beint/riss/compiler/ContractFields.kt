@@ -1,8 +1,6 @@
 package no.beint.riss.compiler
 
 import no.beint.riss.model.MediaType
-import no.beint.riss.model.OpenApi
-import no.beint.riss.model.Operation
 import no.beint.riss.model.Parameter
 import no.beint.riss.model.RequestBody
 import no.beint.riss.model.Response
@@ -10,68 +8,9 @@ import no.beint.riss.model.Schema
 import no.beint.riss.model.SecurityRequirement
 import no.beint.riss.model.SecurityScheme
 import no.beint.riss.model.Server
-import no.beint.riss.model.Tag
 import java.math.BigDecimal
 import java.math.BigInteger
 
-/** Serializes the compiled document as compact JSON. YAML is not a supported encoding. */
-internal object OpenApiWriter : ContractFields(SCHEMA_PREFIX) {
-    fun write(document: OpenApi, globals: SharedFields = SharedFields()): ByteArray =
-        CompactJsonWriter.write(tree(document, globals)).encodeToByteArray()
-
-    fun writeString(document: OpenApi): String = write(document).decodeToString()
-
-    private fun tree(document: OpenApi, globals: SharedFields): Map<String, Any> = obj(
-        "openapi" to OpenApi.VERSION,
-        "jsonSchemaDialect" to OpenApi.JSON_SCHEMA_DIALECT,
-        "info" to obj(
-            "title" to document.info().title(),
-            "version" to document.info().version(),
-            "description" to document.info().description(),
-            "contact" to document.info().contact()?.let { contact ->
-                obj("name" to contact.name(), "email" to contact.email(), "url" to contact.url())
-            },
-        ),
-        "servers" to document.servers().map(::server).ifEmpty { null },
-        "security" to document.security().map(::security).ifEmpty { null },
-        "tags" to document.tags().map(::tag).ifEmpty { null },
-        "paths" to document.paths().mapValues { (_, item) ->
-            item.operations().mapValues { (_, operation) -> operation(operation, globals) }
-        },
-        "components" to components(document, globals),
-    )
-
-    private fun components(document: OpenApi, globals: SharedFields): Map<String, Any>? {
-        val schemas = document.components().schemas()
-        val schemes = document.components().securitySchemes()
-        return obj(
-            "parameters" to globals.headers.mapValues { parameter(it.value) }.ifEmpty { null },
-            "responses" to globals.responses.mapValues { response(it.value) }.ifEmpty { null },
-            "schemas" to schemas.mapValues { (_, schema) -> schema(schema) }.ifEmpty { null },
-            "securitySchemes" to schemes.mapValues { (_, scheme) -> securityScheme(scheme) }.ifEmpty { null },
-        ).ifEmpty { null }
-    }
-
-    private fun operation(operation: Operation, globals: SharedFields) = obj(
-        "tags" to operation.tags().ifEmpty { null },
-        "summary" to operation.summary(),
-        "description" to operation.description(),
-        "operationId" to operation.operationId(),
-        "deprecated" to operation.deprecated().takeIf { it },
-        "parameters" to operation.parameters().map {
-            if (globals.isShared(it)) mapOf("\$ref" to "#/components/parameters/${it.name()}") else parameter(it)
-        }.ifEmpty { null },
-        "requestBody" to operation.requestBody()?.let(::requestBody),
-        "responses" to operation.responses().mapValues { (code, response) ->
-            if (globals.responses[code] === response) mapOf("\$ref" to "#/components/responses/$code") else response(response)
-        },
-        "security" to operation.security().map(::security).ifEmpty { null },
-    )
-}
-
-private const val SCHEMA_PREFIX = "#/components/schemas/"
-
-// Only reference injected instances. Explicit controller overrides always stay local.
 internal class SharedFields(
     parameters: List<Parameter> = emptyList(),
     defaults: Map<String, Response> = emptyMap(),
@@ -87,10 +26,8 @@ internal class SharedFields(
     fun isShared(parameter: Parameter) = headers[parameter.name()] === parameter
 }
 
-internal abstract class ContractFields(private val schemaPrefix: String) {
+internal abstract class ContractFields {
     protected fun server(server: Server) = obj("url" to server.url(), "description" to server.description())
-
-    protected fun tag(tag: Tag) = obj("name" to tag.name(), "description" to tag.description())
 
     protected fun security(requirement: SecurityRequirement) = mapOf(requirement.name() to requirement.scopes())
 
@@ -136,7 +73,7 @@ internal abstract class ContractFields(private val schemaPrefix: String) {
     protected fun schema(schema: Schema): Map<String, Any> {
         if (schema.ref() != null && schema.anyOf().isEmpty() && schema.oneOf().isEmpty()) {
             return obj(
-                "\$ref" to schema.ref().let { if (it.startsWith(SCHEMA_PREFIX)) schemaPrefix + it.removePrefix(SCHEMA_PREFIX) else it },
+                "\$ref" to schema.ref(),
                 "description" to schema.description(),
                 "default" to schema.defaultValue(),
                 "example" to schema.example(),

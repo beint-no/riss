@@ -1,9 +1,9 @@
 # Riss MCP
 
-A build-time [AgentsAPI](../AgentsAPI.md) and OpenAPI compiler for MCP and a small tools server. Requires JDK 27.
+A build-time [AgentsAPI](../AgentsAPI.md) compiler for MCP and a small tools server. Requires JDK 27.
 There are **no dependencies**, including on other Riss modules or test libraries.
 
-The module accepts AgentsAPI 1 or OpenAPI 3.1 JSON and emits a portable tool catalog.
+The module accepts AgentsAPI 1 JSON and emits a portable tool catalog.
 At runtime it loads that catalog, serves pre-encoded tool discovery, and turns
 tool arguments into requests to a fixed API origin. It never scans application
 classes, resolves annotations, downloads schemas, or parses the source contract at runtime.
@@ -12,11 +12,11 @@ The module also exposes the read-only AgentsApi catalog reader. Applications cho
 
 ## Build and compile
 
-MCP is available as `no.beint.riss:mcp:0.10.0`.
+MCP is available as `no.beint.riss:mcp:0.11.0`.
 
 ```sh
 ./gradlew :mcp:build
-java -jar mcp/build/libs/mcp-0.10.0.jar compile \
+java -jar mcp/build/libs/mcp-0.11.0.jar compile \
   --spec /path/to/RissSpec.agents.json \
   --out /path/to/build/mcp/catalog.json
 ```
@@ -36,7 +36,7 @@ java -jar "$RISS_MCP_JAR" compile \
 ```
 
 Utin's corresponding input is
-`public-api/build/riss/spec/no/utin/public_api/riss/generated/RissSpec.json`.
+`public-api/build/riss/spec/no/utin/public_api/riss/generated/RissSpec.agents.json`.
 
 
 All supported operations are compiled by default. Use `--include name1,name2` for
@@ -151,7 +151,7 @@ or `error` string is retained so the client can correct its request.
 The same classes can be embedded explicitly in any Java application:
 
 ```java
-var catalog = McpCompiler.compile(openApiBytes).catalog(); // build step
+var catalog = McpCompiler.compile(agentsApiBytes).catalog(); // build step
 
 var api = new HttpApiExecutor(URI.create("http://127.0.0.1:8080"),
         Map.of("Authorization", "Bearer " + apiToken));

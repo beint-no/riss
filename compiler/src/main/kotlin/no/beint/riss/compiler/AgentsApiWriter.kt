@@ -1,7 +1,7 @@
 package no.beint.riss.compiler
 
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
-import no.beint.riss.model.OpenApi
+import no.beint.riss.model.ApiDocument
 
 internal fun agentGuidance(function: KSFunctionDeclaration): Map<String, Any> {
     val annotation = function.annotation(Names.AGENT_OPERATION) ?: return emptyMap()
@@ -18,8 +18,8 @@ internal fun agentGuidance(function: KSFunctionDeclaration): Map<String, Any> {
 }
 
 /** Compile directly from controller operations and shared wire types, keyed by stable operation ID. */
-internal object AgentsApiWriter : ContractFields("#/schemas/") {
-    fun write(document: OpenApi, globals: SharedFields, operations: List<ScannedOperation>): ByteArray {
+internal object AgentsApiWriter : ContractFields() {
+    fun write(document: ApiDocument, globals: SharedFields, operations: List<ScannedOperation>): ByteArray {
         val scoped = globals.scopeHeaders.isNotEmpty() || operations.any { it.scopes.isNotEmpty() }
         val catalog = obj(
             "agentsapi" to 1,

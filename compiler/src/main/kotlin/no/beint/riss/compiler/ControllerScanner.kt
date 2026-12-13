@@ -593,7 +593,7 @@ internal class ControllerScanner(
     }
 
     private fun normalizeRef(ref: String): String =
-        if (ref.startsWith("#/")) ref else "#/components/schemas/$ref"
+        if (ref.startsWith("#/")) ref else "#/schemas/$ref"
 
     private data class Mapping(
         val methods: Set<String>,

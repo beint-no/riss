@@ -12,18 +12,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExampleSpecTest {
     private static JsonNode spec() {
-        return new JsonMapper().readTree(new ExampleSpec().json());
+        return new JsonMapper().readTree(new ExampleSpec().agentsJson());
     }
 
     @Test
     void sharedFieldsAndAgentGuidanceRespectOperationScope() {
-        var api = spec();
-        assertEquals("X-Tenant-Id", api.at("/components/parameters/X-Tenant-Id/name").asString());
-        var create = api.at("/paths/~1api~1features/post");
-        assertEquals("#/components/parameters/X-Tenant-Id", create.at("/parameters/0/$ref").asString());
-        assertEquals("#/components/responses/400", create.at("/responses/400/$ref").asString());
-        assertFalse(api.at("/paths/~1api~1health/get").has("parameters"));
-        var catalog = new JsonMapper().readTree(new ExampleSpec().agentsJson());
+        var catalog = spec();
         assertEquals(1, catalog.get("agentsapi").asInt());
         assertEquals("user token", catalog.at("/headers/X-Tenant-Id/requiredFor/0").asString());
         assertFalse(catalog.at("/headers/X-Tenant-Id").has("required"));
@@ -45,7 +39,7 @@ class ExampleSpecTest {
 
     @Test
     void collectionAndElementSizesAreIndependent() {
-        var properties = spec().at("/components/schemas/FeatureReq/properties");
+        var properties = spec().at("/schemas/FeatureReq/properties");
         var tags = properties.get("tags");
         assertEquals(100, tags.get("maxItems").asInt());
         assertEquals(255, tags.at("/items/maxLength").asInt());
@@ -56,34 +50,34 @@ class ExampleSpecTest {
 
     @Test
     void refPropertiesPreserveSchemaMetadataIncludingNullables() {
-        var properties = spec().at("/components/schemas/ContractReq/properties");
+        var properties = spec().at("/schemas/ContractReq/properties");
 
         var primary = properties.get("primaryAddress");
-        assertEquals("#/components/schemas/AddressDto", primary.get("$ref").asString());
+        assertEquals("#/schemas/AddressDto", primary.get("$ref").asString());
         assertEquals("Primary address", primary.get("description").asString());
         assertEquals("{}", primary.get("default").asString());
         assertEquals("{\"street\":\"Main\"}", primary.get("example").asString());
 
         var billing = properties.get("billingAddress");
         assertEquals(2, billing.get("anyOf").size());
-        assertEquals("#/components/schemas/AddressDto", billing.at("/anyOf/0/$ref").asString());
+        assertEquals("#/schemas/AddressDto", billing.at("/anyOf/0/$ref").asString());
         assertEquals("null", billing.at("/anyOf/1/type").asString());
         assertEquals("Optional billing address", billing.get("description").asString());
         assertEquals("{\"street\":\"Billing\"}", billing.get("example").asString());
 
         var probe = properties.get("probeResult");
-        assertEquals("#/components/schemas/ProbeResult", probe.get("$ref").asString());
+        assertEquals("#/schemas/ProbeResult", probe.get("$ref").asString());
         assertEquals("Required probe result", probe.get("description").asString());
 
         var optionalProbe = properties.get("optionalProbeResult");
-        assertEquals("#/components/schemas/ProbeResult", optionalProbe.at("/anyOf/0/$ref").asString());
+        assertEquals("#/schemas/ProbeResult", optionalProbe.at("/anyOf/0/$ref").asString());
         assertEquals("null", optionalProbe.at("/anyOf/1/type").asString());
         assertEquals("Optional probe result", optionalProbe.get("description").asString());
     }
 
     @Test
     void arrayMetadataDoesNotLeakOntoItems() {
-        var properties = spec().at("/components/schemas/ContractReq/properties");
+        var properties = spec().at("/schemas/ContractReq/properties");
 
         var tags = properties.get("describedTags");
         assertEquals("Feature tags", tags.get("description").asString());
@@ -93,7 +87,7 @@ class ExampleSpecTest {
 
         var currencies = properties.get("currencies");
         assertEquals("Supported currencies", currencies.get("description").asString());
-        assertEquals("#/components/schemas/CurrencyCode", currencies.at("/items/$ref").asString());
+        assertEquals("#/schemas/CurrencyCode", currencies.at("/items/$ref").asString());
         assertFalse(currencies.get("items").has("description"));
 
         var notes = properties.get("notes");
@@ -103,7 +97,7 @@ class ExampleSpecTest {
 
     @Test
     void numericAndBeanValidationConstraintsAreAccurate() {
-        var properties = spec().at("/components/schemas/ContractReq/properties");
+        var properties = spec().at("/schemas/ContractReq/properties");
 
         var amount = properties.get("amount");
         assertEquals(0, BigDecimal.ZERO.compareTo(amount.get("exclusiveMinimum").decimalValue()));
@@ -143,25 +137,31 @@ class ExampleSpecTest {
         assertEquals(1, scores.at("/additionalProperties/minimum").asInt());
     }
 
+    private static JsonNode card(String method, String path) {
+        for (var operation : spec().get("operations")) {
+            if (method.equals(operation.get("method").asString()) && path.equals(operation.get("path").asString())) return operation;
+        }
+        throw new AssertionError(method + " " + path);
+    }
+
     @Test
     void classLevelApiResponsesAndResponseStatusWork() {
-        var paths = spec().get("paths");
 
-        var createResponses = paths.get("/api/contracts").at("/post/responses");
+        var createResponses = card("POST", "/api/contracts").get("returns");
         assertTrue(createResponses.has("201"));
         assertFalse(createResponses.has("200"));
-        assertEquals("#/components/schemas/ContractReq", createResponses.at("/201/content/application~1json/schema/$ref").asString());
+        assertEquals("#/schemas/ContractReq", createResponses.at("/201/content/application~1json/schema/$ref").asString());
         assertEquals("Controller forbidden", createResponses.at("/403/description").asString());
         assertEquals("Controller not found", createResponses.at("/404/description").asString());
 
-        var deleteResponses = paths.get("/api/contracts/{id}").at("/delete/responses");
+        var deleteResponses = card("DELETE", "/api/contracts/{id}").get("returns");
         assertTrue(deleteResponses.has("204"));
         assertFalse(deleteResponses.has("200"));
         assertFalse(deleteResponses.get("204").has("content"));
         assertEquals("Controller forbidden", deleteResponses.at("/403/description").asString());
         assertEquals("Contract not found", deleteResponses.at("/404/description").asString());
 
-        var jobResponses = paths.get("/api/jobs").at("/post/responses");
+        var jobResponses = card("POST", "/api/jobs").get("returns");
         assertTrue(jobResponses.has("202"));
         assertFalse(jobResponses.has("200"));
         assertEquals("Accepted", jobResponses.at("/202/description").asString());
@@ -169,29 +169,29 @@ class ExampleSpecTest {
 
     @Test
     void rissPropertyRefHonorsNullableDescriptionAndExample() {
-        var properties = spec().at("/components/schemas/ProblemDetail/properties");
+        var properties = spec().at("/schemas/ProblemDetail/properties");
 
         var fieldErrors = properties.get("fieldErrors");
         assertEquals("array", fieldErrors.get("type").asString());
-        assertEquals("#/components/schemas/FieldError", fieldErrors.at("/items/$ref").asString());
+        assertEquals("#/schemas/FieldError", fieldErrors.at("/items/$ref").asString());
         assertEquals("Validation errors", fieldErrors.get("description").asString());
         assertEquals("[]", fieldErrors.get("example").asString());
 
         var primaryError = properties.get("primaryError");
-        assertEquals("#/components/schemas/FieldError", primaryError.at("/anyOf/0/$ref").asString());
+        assertEquals("#/schemas/FieldError", primaryError.at("/anyOf/0/$ref").asString());
         assertEquals("null", primaryError.at("/anyOf/1/type").asString());
         assertEquals("First validation error", primaryError.get("description").asString());
         assertEquals("{\"field\":\"status\"}", primaryError.get("example").asString());
 
         var rootError = properties.get("rootError");
-        assertEquals("#/components/schemas/FieldError", rootError.get("$ref").asString());
+        assertEquals("#/schemas/FieldError", rootError.get("$ref").asString());
         assertEquals("Root error", rootError.get("description").asString());
         assertEquals("{\"field\":\"name\"}", rootError.get("example").asString());
     }
 
     @Test
     void valueClassNullabilityEnumPriorityComponentIdAndRequestPartWork() {
-        var properties = spec().at("/components/schemas/ContractReq/properties");
+        var properties = spec().at("/schemas/ContractReq/properties");
 
         assertEquals("string", properties.at("/tenantCode/type").asString());
         assertEquals(2, properties.at("/optionalTenantCode/type").size());
@@ -204,11 +204,10 @@ class ExampleSpecTest {
         assertTrue(properties.has("componentId"));
         assertEquals("string", properties.at("/componentId/type").asString());
 
-        var paths = spec().get("paths");
-        var requiredUpload = paths.get("/api/features/{id}/asset").at("/post/requestBody");
+        var requiredUpload = card("POST", "/api/features/{id}/asset").get("body");
         assertTrue(requiredUpload.get("required").asBoolean());
 
-        var optionalUpload = paths.get("/api/contracts/optional-upload").at("/post/requestBody");
+        var optionalUpload = card("POST", "/api/contracts/optional-upload").get("body");
         assertFalse(optionalUpload.get("required").asBoolean());
         assertEquals(
                 "Optional upload note",
@@ -217,11 +216,10 @@ class ExampleSpecTest {
     }
 
     @Test
-    void compiledSpecIsOpenApi31Json() {
-        var json = new String(new ExampleSpec().json(), StandardCharsets.UTF_8);
+    void compiledCatalogIsCompactAgentsApi() {
+        var json = new String(new ExampleSpec().agentsJson(), StandardCharsets.UTF_8);
         var compact = json.replace(" ", "");
-        assertTrue(compact.contains("\"openapi\":\"3.1.0\""));
-        assertTrue(compact.contains("\"jsonSchemaDialect\":\"https://json-schema.org/draft/2020-12/schema\""));
+        assertEquals(1, spec().get("agentsapi").asInt());
         assertTrue(compact.contains("\"/api/features\""));
         assertTrue(compact.contains("\"deprecated\":true"));
         assertTrue(compact.contains("\"/api/features/pages\""));
@@ -231,12 +229,12 @@ class ExampleSpecTest {
         assertTrue(compact.contains("\"ProblemDetail\""));
         assertTrue(compact.contains("\"FieldError\""));
         assertTrue(compact.contains("\"fieldErrors\""));
-        assertTrue(compact.contains("\"#/components/schemas/FieldError\""));
+        assertTrue(compact.contains("\"#/schemas/FieldError\""));
         assertFalse(json.contains("\n"));
         assertTrue(compact.contains("\"Page_FeatureRes\""));
         assertTrue(compact.contains("\"ProbeResult\""));
         assertTrue(compact.contains("\"oneOf\""));
-        assertTrue(compact.contains("\"#/components/schemas/FeatureRes\""));
+        assertTrue(compact.contains("\"#/schemas/FeatureRes\""));
         assertTrue(compact.contains("\"X-Tenant-Id\""));
         assertTrue(compact.contains("\"bearer-token\""));
         assertTrue(compact.contains("multipart/form-data"));

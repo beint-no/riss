@@ -31,7 +31,7 @@ public final class SpecSets {
                 throw new IllegalStateException("No compiled Riss spec is on the classpath");
             }
             throw new IllegalStateException(
-                    "Multiple Riss specs are on the classpath; request /openapi/{name} for one of: "
+                    "Multiple Riss specs are on the classpath; choose a document by name from "
                             + specs.stream().map(SpecSet::name).toList()
             );
         }

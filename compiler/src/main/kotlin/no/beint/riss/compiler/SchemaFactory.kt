@@ -760,9 +760,9 @@ internal class SchemaFactory(
         }
 
     private fun normalizeRef(ref: String): String =
-        if (ref.startsWith("#/")) ref else "#/components/schemas/$ref"
+        if (ref.startsWith("#/")) ref else "#/schemas/$ref"
 
-    private fun componentRef(name: String): String = "#/components/schemas/$name"
+    private fun componentRef(name: String): String = "#/schemas/$name"
 
     internal class Bindings(
         private val map: Map<String, KSType>,

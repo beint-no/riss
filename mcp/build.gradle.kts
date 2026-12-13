@@ -6,7 +6,7 @@ plugins {
 mavenPublishing {
     pom {
         name.set("Riss MCP")
-        description.set("Independent JDK-only OpenAPI-to-MCP compiler and tools server.")
+        description.set("Independent JDK-only AgentsAPI-to-MCP compiler and tools server.")
     }
 }
 

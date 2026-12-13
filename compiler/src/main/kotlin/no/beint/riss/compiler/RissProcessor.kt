@@ -31,7 +31,7 @@ private class RissProcessor(
             } else {
                 null
             }
-            if (options.openApi) {
+            if (options.catalog) {
                 EnumReader(options.classpath, diagnostics).use { enumReader ->
                     val schemas = SchemaFactory(enumReader, diagnostics, options.strict)
                     val documentTypes = resolver.getSymbolsWithAnnotation(Names.RISS_DOCUMENT).toList()
@@ -70,11 +70,6 @@ private class RissProcessor(
                         .filter { it.authorized }
                         .map { "${it.method.uppercase()} ${it.path}" }
                         .toSet()
-                    val openApi = documentAnnotation?.bool("openApi") != false
-                    val agents = documentAnnotation?.bool("agents") == true
-                    if (!openApi && !agents) {
-                        diagnostics.error("RISS-OUTPUT", "enable AgentsAPI or OpenAPI on @RissDocument", documentType)
-                    }
                     if (diagnostics.isEmpty() && options.lint.enabled) {
                         Lint(options.lint).check(assembled.document, diagnostics, authorizedOperations)
                     }
@@ -85,7 +80,7 @@ private class RissProcessor(
                         return emptyList()
                     }
                     SpecEmitter(codeGenerator, options.generatedPackage, options.registryName)
-                        .emit(assembled, openApi, operations.takeIf { agents })
+                        .emit(assembled, operations)
                 }
             } else if (diagnostics.problems.isNotEmpty()) {
                 diagnostics.problems.forEach { problem ->

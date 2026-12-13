@@ -1,6 +1,6 @@
 package no.beint.riss.compiler
 
-import no.beint.riss.model.OpenApi
+import no.beint.riss.model.ApiDocument
 import no.beint.riss.model.Operation
 import no.beint.riss.model.Parameter
 import no.beint.riss.model.Schema
@@ -41,7 +41,7 @@ internal data class LintViolation(val key: String, val message: String)
 
 internal class Lint(private val options: LintOptions) {
     fun violations(
-        document: OpenApi,
+        document: ApiDocument,
         authorizedOperations: Set<String> = emptySet(),
     ): List<LintViolation> {
         val found = mutableListOf<LintViolation>()
@@ -94,7 +94,7 @@ internal class Lint(private val options: LintOptions) {
 
     /** Reports violations outside the baseline and baseline entries that no longer apply. */
     fun check(
-        document: OpenApi,
+        document: ApiDocument,
         diagnostics: Diagnostics,
         authorizedOperations: Set<String> = emptySet(),
     ) {

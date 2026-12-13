@@ -14,12 +14,6 @@ import java.lang.annotation.Target;
 public @interface RissDocument {
     String name() default "api";
 
-    /** Disable to emit only AgentsAPI. */
-    boolean openApi() default true;
-
-    /** Compile a standalone AgentsAPI catalog. */
-    boolean agents() default false;
-
     String title();
 
     String version() default "1";

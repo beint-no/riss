@@ -8,7 +8,7 @@ import com.google.devtools.ksp.symbol.KSFile
 import no.beint.riss.model.Contact
 import no.beint.riss.model.Info
 import no.beint.riss.model.MediaType
-import no.beint.riss.model.OpenApi
+import no.beint.riss.model.ApiDocument
 import no.beint.riss.model.Parameter
 import no.beint.riss.model.PathItem
 import no.beint.riss.model.Response
@@ -19,7 +19,7 @@ import no.beint.riss.model.Server
 import no.beint.riss.model.Tag
 
 internal data class AssembledDocument(
-    val document: OpenApi,
+    val document: ApiDocument,
     val files: List<KSFile>,
     val specName: String,
     val globals: SharedFields,
@@ -84,7 +84,7 @@ internal class DocumentAssembler(
         }
         addNamedSchemas(declared)
         validateRefs(paths, declared)
-        val builder = OpenApi.builder(info)
+        val builder = ApiDocument.builder(info)
         paths.forEach(builder::path)
         tags.values.forEach(builder::tag)
         schemas.components().forEach(builder::schema)
@@ -190,7 +190,7 @@ internal class DocumentAssembler(
                 val description = property.string("description")
                 val example = property.string("example")
                 val built = if (ref != null) {
-                    val target = Schema.ref(if (ref.startsWith("#/")) ref else "#/components/schemas/$ref")
+                    val target = Schema.ref(if (ref.startsWith("#/")) ref else "#/schemas/$ref")
                     if (type == "array") {
                         Schema.builder()
                             .type("array")
@@ -284,7 +284,7 @@ internal class DocumentAssembler(
         val known = schemas.components().keys
         fun walk(schema: Schema?, location: String) {
             schema ?: return
-            schema.ref()?.removePrefix("#/components/schemas/")?.let { name ->
+            schema.ref()?.removePrefix("#/schemas/")?.let { name ->
                 if (name !in known) {
                     diagnostics.error("RISS-REF", location, "unknown schema $name", declared)
                 }
@@ -350,7 +350,7 @@ internal class DocumentAssembler(
         fun media(): Pair<String, MediaType>? {
             if (schemaRef.isNullOrBlank()) return null
             val mediaType = contentType ?: "application/problem+json"
-            val ref = if (schemaRef.startsWith("#/")) schemaRef else "#/components/schemas/$schemaRef"
+            val ref = if (schemaRef.startsWith("#/")) schemaRef else "#/schemas/$schemaRef"
             return mediaType to MediaType(Schema.ref(ref))
         }
     }

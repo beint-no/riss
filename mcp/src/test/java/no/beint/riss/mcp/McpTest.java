@@ -22,20 +22,131 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class McpTest {
     private static int checks;
     private static final byte[] SPEC = """
-            {"openapi":"3.1.0","info":{"title":"Test API","version":"v1"},
-             "components":{"schemas":{"Node":{"type":"object","properties":{"name":{"type":"string"},"child":{"$ref":"#/components/schemas/Node"}},"required":["name"]}}},
-             "paths":{
-               "/api/items/{id}":{"get":{"operationId":"getItem","summary":"Get item","parameters":[
-                 {"name":"id","in":"path","required":true,"schema":{"type":"string"}},
-                 {"name":"id","in":"query","schema":{"type":"integer"}},
-                 {"name":"q","in":"query","schema":{"type":"string"}},
-                 {"name":"tags","in":"query","schema":{"type":"array","items":{"type":"string"}}},
-                 {"name":"filter","in":"query","style":"deepObject","explode":true,"schema":{"type":"object","additionalProperties":{"type":"string"}}},
-                 {"name":"X-Tenant-Id","in":"header","schema":{"type":"integer"}},
-                 {"name":"Authorization","in":"header","required":true,"schema":{"type":"string"}}
-               ],"responses":{"200":{"description":"OK","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Node"}}}}}}},
-               "/api/items":{"post":{"operationId":"createItem","requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Node"}}}},"responses":{"201":{"description":"Created","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Node"}}}}}}}
-             }}
+            {
+              "agentsapi": 1,
+              "title": "Test API",
+              "version": "v1",
+              "schemas": {
+                "Node": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "child": {
+                      "$ref": "#/schemas/Node"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              "topics": {},
+              "headers": {},
+              "responses": {},
+              "operations": {
+                "getItem": {
+                  "path": "/api/items/{id}",
+                  "method": "GET",
+                  "title": "Get item",
+                  "topics": [],
+                  "returns": {
+                    "200": {
+                      "description": "OK",
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "$ref": "#/schemas/Node"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "inputs": {
+                    "path": {
+                      "id": {
+                        "required": true,
+                        "schema": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "query": {
+                      "id": {
+                        "schema": {
+                          "type": "integer"
+                        }
+                      },
+                      "q": {
+                        "schema": {
+                          "type": "string"
+                        }
+                      },
+                      "tags": {
+                        "schema": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "filter": {
+                        "style": "deepObject",
+                        "explode": true,
+                        "schema": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "header": {
+                      "X-Tenant-Id": {
+                        "schema": {
+                          "type": "integer"
+                        }
+                      },
+                      "Authorization": {
+                        "required": true,
+                        "schema": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                },
+                "createItem": {
+                  "path": "/api/items",
+                  "method": "POST",
+                  "title": "Create item",
+                  "topics": [],
+                  "returns": {
+                    "201": {
+                      "description": "Created",
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "$ref": "#/schemas/Node"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "body": {
+                    "required": true,
+                    "content": {
+                      "application/json": {
+                        "schema": {
+                          "$ref": "#/schemas/Node"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
             """.getBytes(StandardCharsets.UTF_8);
 
     public static void main(String[] args) throws Exception {
@@ -198,23 +309,24 @@ public final class McpTest {
     }
 
     private static void compiler() {
+        rejects(() -> McpCompiler.compile(Json.bytes(Json.map("paths", Map.of()))));
         var compiled = McpCompiler.compile(SPEC);
         equal(compiled.tools(), 2);
         equal(compiled.excluded(), List.of());
         check(Arrays.equals(compiled.catalog(), McpCompiler.compile(SPEC).catalog()));
-        check(!new String(compiled.catalog(), StandardCharsets.UTF_8).contains("#/components/"));
+        check(!new String(compiled.catalog(), StandardCharsets.UTF_8).contains("#/schemas/"));
         check(!new String(compiled.catalog(), StandardCharsets.UTF_8).contains("Authorization"));
         equal(McpCompiler.compile(SPEC, Set.of(), true).tools(), 1);
         equal(McpCompiler.compile(SPEC, Set.of("createItem"), false).tools(), 1);
         rejects(() -> McpCompiler.compile(SPEC, Set.of("missing"), false));
         var source = new String(SPEC, StandardCharsets.UTF_8);
-        rejects(() -> McpCompiler.compile(source.replace("#/components/schemas/Node", "https://example.com/schema").getBytes(StandardCharsets.UTF_8)));
+        rejects(() -> McpCompiler.compile(source.replace("#/schemas/Node", "https://example.com/schema").getBytes(StandardCharsets.UTF_8)));
         rejects(() -> McpCompiler.compile(source.replace("/api/items/{id}", "//other/items/{id}").getBytes(StandardCharsets.UTF_8)));
         var regexPath = source.replace("/api/items/{id}", "/api/items/{id:[0-9]{1,9}}");
         var regexCatalog = new String(McpCompiler.compile(regexPath.getBytes(StandardCharsets.UTF_8)).catalog(), StandardCharsets.UTF_8);
         check(regexCatalog.contains("/api/items/{id}"));
         var literal = Json.object(Json.parse(SPEC));
-        var node = Json.object(Json.object(Json.object(literal.get("components")).get("schemas")).get("Node"));
+        var node = Json.object(Json.object(literal.get("schemas")).get("Node"));
         Json.object(node.get("properties")).put("$ref", Json.map("type", "string"));
         node.put("examples", List.of(Json.map("$ref", "literal value")));
         var literalCatalog = new String(McpCompiler.compile(Json.bytes(literal)).catalog(), StandardCharsets.UTF_8);
@@ -285,10 +397,10 @@ public final class McpTest {
 
     private static void multipart() {
         var spec = Json.object(Json.parse(SPEC));
-        var schema = Json.map("type", "object", "properties", Json.map("request", Json.map("$ref", "#/components/schemas/Node"),
+        var schema = Json.map("type", "object", "properties", Json.map("request", Json.map("$ref", "#/schemas/Node"),
                 "files", Json.map("type", "array", "items", Json.map("type", "string", "format", "binary"))), "required", List.of("request", "files"));
-        var operation = Json.object(Json.object(Json.object(spec.get("paths")).get("/api/items")).get("post"));
-        operation.put("requestBody", Json.map("required", true, "content", Json.map("multipart/form-data", Json.map("schema", schema))));
+        var operation = Json.object(Json.object(spec.get("operations")).get("createItem"));
+        operation.put("body", Json.map("required", true, "content", Json.map("multipart/form-data", Json.map("schema", schema))));
         var captured = new AtomicReference<McpRequest>();
         var runtime = new McpRuntime(McpCompiler.compile(Json.bytes(spec)).catalog(), request -> {
             captured.set(request);
@@ -312,10 +424,8 @@ public final class McpTest {
 
     private static void discoveryMode() {
         var spec = Json.object(Json.parse(SPEC));
-        spec.put("tags", List.of(Json.map("name", "Items", "description", "Manage catalog items")));
-        var paths = Json.object(spec.get("paths"));
-        Json.object(Json.object(paths.get("/api/items/{id}")).get("get")).put("tags", List.of("Items"));
-        Json.object(Json.object(paths.get("/api/items")).get("post")).put("tags", List.of("Items"));
+        spec.put("topics", Json.map("Items", "Manage catalog items"));
+        Json.object(spec.get("operations")).values().forEach(card -> Json.object(card).put("topics", List.of("Items")));
         var catalog = McpCompiler.compile(Json.bytes(spec)).catalog();
         var captured = new AtomicReference<McpRequest>();
         var runtime = new McpRuntime(catalog, request -> {
@@ -384,12 +494,12 @@ public final class McpTest {
 
     private static void pagingAndConcurrency() throws Exception {
         var spec = Json.object(Json.parse(SPEC));
-        var paths = Json.object(spec.get("paths"));
-        var template = Json.object(Json.object(paths.get("/api/items")).get("post"));
+        var operations = Json.object(spec.get("operations"));
+        var template = Json.object(operations.get("createItem"));
         for (int i = 0; i < 80; i++) {
             var operation = Json.object(Json.parse(Json.bytes(template)));
-            operation.put("operationId", "create_" + i);
-            paths.put("/api/items/" + i, Json.map("post", operation));
+            operation.put("path", "/api/items/" + i);
+            operations.put("create_" + i, operation);
         }
         var runtime = new McpRuntime(McpCompiler.compile(Json.bytes(spec)).catalog(), _ -> { throw new AssertionError("Discovery invoked API"); });
         var names = new ArrayList<>();

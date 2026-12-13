@@ -20,7 +20,7 @@ public final class Main {
         if (arguments.length == 0 || arguments[0].equals("--help")) {
             System.err.println("""
                     Riss MCP — JDK-only compiler and tools server
-                    compile --spec openapi.json --out catalog.json [--include operation1,operation2] [--read-only true]
+                    compile --spec catalog.agents.json --out catalog.json [--include operation1,operation2] [--read-only true]
                     stdio   --catalog catalog.json --upstream http://localhost:8080 [--api-token-env RISS_API_TOKEN]
                     serve   --catalog catalog.json --upstream http://localhost:8080 [--port 8082] [--bind 127.0.0.1]
                             [--api-token-env RISS_API_TOKEN] [--mcp-token-env RISS_MCP_TOKEN] [--origins https://client.example]
