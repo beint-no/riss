@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** Compact progressive-disclosure tool surface backed by a compiled OpenAPI catalog. */
+/** Compact progressive-disclosure tool surface backed by a compiled catalog. */
 final class McpDiscovery {
     static final String SEARCH_TOOL = "search_operations";
     static final String DESCRIBE_TOOL = "describe_operation";
@@ -81,7 +81,7 @@ final class McpDiscovery {
                     tool.title.toLowerCase(Locale.ROOT),
                     tool.path.toLowerCase(Locale.ROOT),
                     String.join(" ", tool.tags).toLowerCase(Locale.ROOT),
-                    tool.description.toLowerCase(Locale.ROOT)));
+                    (tool.description + " " + tool.guidance.getOrDefault("keywords", "")).toLowerCase(Locale.ROOT)));
             for (var tag : tool.tags) tagCounts.merge(tag, 1, Integer::sum);
         }
         this.index = List.copyOf(entries);
@@ -164,6 +164,7 @@ final class McpDiscovery {
             var item = Json.map("operation", tool.name, "method", tool.method, "path", tool.path);
             if (!tool.title.isEmpty()) item.put("title", tool.title);
             if (!tool.tags.isEmpty()) item.put("tags", tool.tags);
+            if (tool.guidance.containsKey("effects")) item.put("effects", tool.guidance.get("effects"));
             page.add(item);
         }
         return Json.map("totalMatches", matches.size(), "offset", offset, "limit", limit, "operations", page);
@@ -195,6 +196,7 @@ final class McpDiscovery {
             if (tool.definition.containsKey("annotations")) item.put("annotations", tool.definition.get("annotations"));
             item.put("inputSchema", tool.definition.get("inputSchema"));
             if (tool.definition.containsKey("outputSchema")) item.put("outputSchema", tool.definition.get("outputSchema"));
+            if (!tool.guidance.isEmpty()) item.put("guidance", tool.guidance);
             described.add(item);
         }
         if (!missing.isEmpty()) throw new IllegalArgumentException("Unknown operation(s): " + String.join(", ", missing) + ". Use search_operations to find valid operation names.");

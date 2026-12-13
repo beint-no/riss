@@ -427,10 +427,18 @@
         $("title").textContent = spec.info?.title || "API";
         $("version").textContent = [spec.info?.version, spec.info?.contact?.email].filter(Boolean).join(" · ");
         $("desc").textContent = spec.info?.description || "";
+        const component = (value, section) => {
+          const prefix = `#/components/${section}/`;
+          return value?.$ref?.startsWith(prefix) ? spec.components[section][value.$ref.slice(prefix.length)] : value;
+        };
         const byTag = new Map();
         Object.entries(spec.paths || {}).forEach(([path, item]) => {
           Object.entries(item).forEach(([method, op]) => {
             if (!op || typeof op !== "object" || !op.operationId) return;
+            op.parameters = (op.parameters || []).map(p => component(p, "parameters"));
+            for (const [status, value] of Object.entries(op.responses || {})) {
+              op.responses[status] = component(value, "responses");
+            }
             (op.tags?.length ? op.tags : ["API"]).forEach((tag) => {
               if (!byTag.has(tag)) byTag.set(tag, []);
               byTag.get(tag).push({ method: method.toUpperCase(), path, op });

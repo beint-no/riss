@@ -25,6 +25,7 @@ internal data class ScannedOperation(
     val function: KSFunctionDeclaration,
     val file: KSFile?,
     val authorized: Boolean = false,
+    val guidance: Map<String, Any> = agentGuidance(function),
 )
 
 internal class ControllerScanner(
@@ -473,6 +474,8 @@ internal class ControllerScanner(
             merged += group.first().copy(
                 operation = operation,
                 authorized = group.all { it.authorized },
+                // A single handler cannot promise behavior for the other media types.
+                guidance = group.map { it.guidance }.distinct().singleOrNull().orEmpty(),
             )
         }
         return merged

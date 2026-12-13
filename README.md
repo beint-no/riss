@@ -1,6 +1,9 @@
 # Riss
 
-Riss provides independent OpenAPI and MCP implementations for JVM APIs.
+Riss compiles JVM APIs for agents and HTTP clients.
+
+[AgentsAPI](AgentsAPI.md) supports task search, operation cards, explicit side effects,
+preconditions, retry guidance and on-demand schemas. Enable it with `@RissDocument(agents = true, ...)`.
 
 Its OpenAPI compiler turns a Spring MVC API into an OpenAPI 3.1 JSON document. A public-contract
 mistake fails the application build. The runtime serves the compiled bytes and a
@@ -11,7 +14,7 @@ The name is Norwegian *riss*: an outline.
 Riss requires JDK 27. Its MVC adapter targets Spring Framework 7 and Spring Boot 4.
 A process without Spring can load the compiled `SpecSet` through the service loader.
 
-The independent [MCP module](mcp/README.md) compiles an OpenAPI document into a tools
+The independent [MCP module](mcp/README.md) compiles AgentsAPI or OpenAPI into a tools
 server using only the JDK. It reuses the existing API contract and calls the existing
 HTTP endpoints, preserving application authentication and validation. OpenAPI users
 do not acquire MCP dependencies, processing, endpoints, or configuration.
@@ -21,7 +24,7 @@ do not acquire MCP dependencies, processing, endpoints, or configuration.
 ```kotlin
 plugins {
     kotlin("jvm")
-    id("no.beint.riss") version "0.6.2"
+    id("no.beint.riss") version "0.7.0"
 }
 ```
 

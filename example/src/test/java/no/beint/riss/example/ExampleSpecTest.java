@@ -16,6 +16,30 @@ class ExampleSpecTest {
     }
 
     @Test
+    void sharedFieldsAndAgentGuidanceRespectOperationScope() {
+        var api = spec();
+        assertEquals("X-Tenant-Id", api.at("/components/parameters/X-Tenant-Id/name").asString());
+        var create = api.at("/paths/~1api~1features/post");
+        assertEquals("#/components/parameters/X-Tenant-Id", create.at("/parameters/0/$ref").asString());
+        assertEquals("#/components/responses/400", create.at("/responses/400/$ref").asString());
+        assertFalse(api.at("/paths/~1api~1health/get").has("parameters"));
+        var catalog = new JsonMapper().readTree(new ExampleSpec().agentsJson());
+        assertEquals(1, catalog.get("agentsapi").asInt());
+        assertEquals("user token", catalog.at("/headers/X-Tenant-Id/requiredFor/0").asString());
+        assertFalse(catalog.at("/headers/X-Tenant-Id").has("required"));
+        var card = catalog.at("/operations/featureApi_create");
+        assertEquals("X-Tenant-Id", card.at("/headers/0").asString());
+        assertEquals("Creates a feature", card.at("/effects/0").asString());
+        assertEquals("Choose a tenant", card.at("/preconditions/0").asString());
+        assertEquals("Use the returned ID", card.at("/outcomes/0/action").asString());
+        assertEquals("400", card.at("/sharedResponses/0").asString());
+        assertEquals("#/schemas/FeatureReq", card.at("/body/content/application~1json/schema/$ref").asString());
+        assertEquals("#/schemas/CurrencyCode", catalog.at("/schemas/FeatureReq/properties/currencyCode/$ref").asString());
+        assertFalse(catalog.at("/operations/healthApi_health").has("headers"));
+        assertFalse(catalog.at("/operations/featureApi_get").has("effects"));
+    }
+
+    @Test
     void collectionAndElementSizesAreIndependent() {
         var properties = spec().at("/components/schemas/FeatureReq/properties");
         var tags = properties.get("tags");

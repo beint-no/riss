@@ -2,8 +2,6 @@ package no.beint.riss.compiler
 
 import com.google.devtools.ksp.processing.CodeGenerator
 import com.google.devtools.ksp.processing.Dependencies
-import com.google.devtools.ksp.symbol.KSFile
-import no.beint.riss.model.OpenApi
 import java.nio.charset.StandardCharsets
 import java.util.zip.GZIPOutputStream
 
@@ -12,9 +10,15 @@ internal class SpecEmitter(
     private val generatedPackage: String,
     private val registryName: String,
 ) {
-    fun emit(document: OpenApi, specName: String, files: List<KSFile>) {
+    fun emit(assembled: AssembledDocument, agents: List<ScannedOperation>?) {
+        val (document, files, specName, globals) = assembled
         val dependencies = Dependencies(aggregating = true, *files.toTypedArray())
-        val json = OpenApiWriter.write(document)
+        val json = OpenApiWriter.write(document, globals)
+        if (agents != null) {
+            codeGenerator.createNewFile(dependencies, generatedPackage, "$registryName.agents", "json").use {
+                it.write(AgentsApiWriter.write(document, globals, agents))
+            }
+        }
         codeGenerator.createNewFile(
             dependencies = dependencies,
             packageName = generatedPackage,
@@ -55,6 +59,12 @@ internal class SpecEmitter(
             output.appendLine("        return JSON;")
             output.appendLine("    }")
             output.appendLine()
+            if (agents != null) {
+                output.appendLine("    public byte[] agentsJson() {")
+                output.appendLine("        return load(\"$registryName.agents.json\", true);")
+                output.appendLine("    }")
+                output.appendLine()
+            }
             // Leave off @Override so generated sources can also compile against older runtimes.
             output.appendLine("    public byte[] gzipJson() {")
             output.appendLine("        return load(\"$registryName.json.gz\", false);")

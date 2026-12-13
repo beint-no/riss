@@ -16,12 +16,14 @@ final class CompiledTool {
     final List<String> tags;
     final String title;
     final String description;
+    final Map<String, Object> guidance;
     private final String bodyType;
     private final List<Object> parameters;
     private final Map<String, Object> bodyParts;
 
     CompiledTool(Object data) {
         var compiled = Json.object(data);
+        guidance = Json.objectOrEmpty(compiled.get("guidance"));
         definition = Json.object(compiled.get("tool"));
         name = Json.string(definition.get("name"));
         title = definition.get("title") instanceof String value ? value : "";

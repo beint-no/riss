@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-/** Compiles OpenAPI 3.1 JSON into a portable catalog, without loading application classes. */
+/** Compiles AgentsAPI or OpenAPI 3.1 JSON into a portable catalog, without loading application classes. */
 public final class McpCompiler {
     private static final Set<String> METHODS = Set.of("get", "post", "put", "patch", "delete", "head", "options");
     private static final Set<String> BLOCKED_HEADERS = Set.of("authorization", "cookie", "host", "connection",
@@ -24,12 +24,13 @@ public final class McpCompiler {
         @Override public byte[] catalog() { return catalog.clone(); }
     }
 
-    public static Result compile(byte[] openApi) { return compile(openApi, Set.of(), false); }
+    public static Result compile(byte[] spec) { return compile(spec, Set.of(), false); }
 
-    public static Result compile(byte[] openApi, Set<String> includedOperations, boolean readOnly) {
-        var document = Json.object(Json.parse(openApi));
-        if (!Json.string(document.get("openapi")).startsWith("3.1."))
-            throw new IllegalArgumentException("MCP compilation requires OpenAPI 3.1 JSON");
+    public static Result compile(byte[] spec, Set<String> includedOperations, boolean readOnly) {
+        var document = Json.object(Json.parse(spec));
+        if (document.containsKey("agentsapi")) document = AgentsApiBindings.bind(document);
+        else if (!Json.string(document.get("openapi")).startsWith("3.1."))
+            throw new IllegalArgumentException("MCP compilation requires AgentsAPI 1 or OpenAPI 3.1 JSON");
         var definitions = Json.objectOrEmpty(Json.objectOrEmpty(document.get("components")).get("schemas"));
         var tools = new TreeMap<String, Object>();
         var excluded = new ArrayList<String>();
@@ -73,6 +74,7 @@ public final class McpCompiler {
             Map<String, Object> pathItem, Map<String, Object> operation, String method, String path) {
         var name = Json.string(operation.get("operationId"));
         if (!name.matches("[A-Za-z0-9_.-]{1,128}")) throw new IllegalArgumentException("Invalid MCP operationId: " + name);
+        var prefix = document.containsKey("openapi") ? "#/components/schemas/" : "#/schemas/";
         var input = Json.map("type", "object", "properties", new LinkedHashMap<>(), "additionalProperties", false);
         var groups = Json.object(input.get("properties"));
         var requiredGroups = new ArrayList<String>();
@@ -150,7 +152,7 @@ public final class McpCompiler {
         }
         if (!requiredGroups.isEmpty()) input.put("required", requiredGroups);
         var tool = Json.map("name", name, "description", description(operation, method, path),
-                "inputSchema", selfContained(input, definitions));
+                "inputSchema", selfContained(input, definitions, prefix));
         var summary = summary(operation, path);
         if (!summary.isBlank()) tool.put("title", summary);
         if (operation.get("x-mcp-annotations") instanceof Map<?, ?> annotations) {
@@ -175,10 +177,11 @@ public final class McpCompiler {
             Object resultSchema = resultSchemas.size() == 1 ? resultSchemas.getFirst() : Json.map("anyOf", resultSchemas);
             tool.put("outputSchema", selfContained(Json.map("type", "object", "properties",
                     Json.map("status", Json.map("type", "integer"), "result", resultSchema),
-                    "required", List.of("status", "result")), definitions));
+                    "required", List.of("status", "result")), definitions, prefix));
         }
         var entry = Json.map("tool", tool, "method", method.toUpperCase(Locale.ROOT), "path", path,
                 "parameters", bindings, "bodyType", bodyType, "bodyParts", bodyParts);
+        if (!document.containsKey("openapi") && operation.containsKey("guidance")) entry.put("guidance", operation.get("guidance"));
         var tags = operationTags(operation);
         if (!tags.isEmpty()) entry.put("tags", tags);
         return entry;
@@ -278,7 +281,7 @@ public final class McpCompiler {
         var visited = new LinkedHashSet<String>();
         while (result.containsKey("$ref")) {
             var ref = Json.string(result.get("$ref"));
-            if (!ref.startsWith("#/components/") || !visited.add(ref))
+            if (!ref.startsWith(document.containsKey("openapi") ? "#/components/" : "#/schemas/") || !visited.add(ref))
                 throw new IllegalArgumentException("Unsupported or cyclic document reference: " + ref);
             Object target = document;
             for (var token : ref.substring(2).split("/")) target = Json.object(target).get(token.replace("~1", "/").replace("~0", "~"));
@@ -287,9 +290,9 @@ public final class McpCompiler {
         return result;
     }
 
-    private static Map<String, Object> selfContained(Map<String, Object> schema, Map<String, Object> definitions) {
+    private static Map<String, Object> selfContained(Map<String, Object> schema, Map<String, Object> definitions, String prefix) {
         var pending = new ArrayDeque<String>();
-        var result = Json.object(rewrite(schema, pending));
+        var result = Json.object(rewrite(schema, pending, prefix));
         var included = new TreeMap<String, Object>();
         while (!pending.isEmpty()) {
             var ref = pending.removeFirst();
@@ -297,7 +300,7 @@ public final class McpCompiler {
             var key = ref.replace("~1", "/").replace("~0", "~");
             if (!definitions.containsKey(key)) throw new IllegalArgumentException("Missing schema: " + ref);
             included.put(ref, null);
-            included.put(ref, rewrite(definitions.get(key), pending));
+            included.put(ref, rewrite(definitions.get(key), pending, prefix));
         }
         if (!included.isEmpty()) {
             var defs = new LinkedHashMap<String, Object>();
@@ -307,25 +310,25 @@ public final class McpCompiler {
         return result;
     }
 
-    private static Object rewrite(Object value, ArrayDeque<String> pending) {
+    private static Object rewrite(Object value, ArrayDeque<String> pending, String prefix) {
         if (value instanceof Boolean) return value;
         var out = new TreeMap<String, Object>();
         Json.object(value).forEach((key, item) -> {
             switch (key) {
                 case "$ref" -> {
                     var ref = Json.string(item);
-                    if (!ref.startsWith("#/components/schemas/")) throw new IllegalArgumentException("Unsupported schema reference: " + ref);
-                    var name = ref.substring("#/components/schemas/".length());
+                    if (!ref.startsWith(prefix)) throw new IllegalArgumentException("Unsupported schema reference: " + ref);
+                    var name = ref.substring(prefix.length());
                     pending.add(name);
                     out.put(key, "#/$defs/" + name);
                 }
                 case "properties", "patternProperties", "dependentSchemas", "$defs" -> {
                     var schemas = new TreeMap<String, Object>();
-                    Json.object(item).forEach((name, schema) -> schemas.put(name, rewrite(schema, pending)));
+                    Json.object(item).forEach((name, schema) -> schemas.put(name, rewrite(schema, pending, prefix)));
                     out.put(key, schemas);
                 }
-                case "items", "additionalProperties", "unevaluatedProperties", "unevaluatedItems", "propertyNames", "contains", "not", "if", "then", "else", "contentSchema" -> out.put(key, rewrite(item, pending));
-                case "allOf", "anyOf", "oneOf", "prefixItems" -> out.put(key, Json.list(item).stream().map(schema -> rewrite(schema, pending)).toList());
+                case "items", "additionalProperties", "unevaluatedProperties", "unevaluatedItems", "propertyNames", "contains", "not", "if", "then", "else", "contentSchema" -> out.put(key, rewrite(item, pending, prefix));
+                case "allOf", "anyOf", "oneOf", "prefixItems" -> out.put(key, Json.list(item).stream().map(schema -> rewrite(schema, pending, prefix)).toList());
                 case "$id", "$dynamicRef", "$anchor", "$dynamicAnchor" -> throw new UnsupportedOperationException("Schema scope/dynamic references require an explicit adapter: " + key);
                 case "x-mcp-header" -> throw new UnsupportedOperationException("Custom MCP parameter-header mirroring is not supported");
                 default -> out.put(key, item);

@@ -42,6 +42,7 @@ public final class McpTest {
         json();
         schemaEquality();
         compiler();
+        agentsApi();
         multipart();
         protocol();
         discoveryMode();
@@ -106,6 +107,47 @@ public final class McpTest {
             for (int i = 0; i < pending.size(); i++) equal(pending.get(i).get(), "user-" + i);
         }
         equal(runtime.toolCount(), 2);
+    }
+
+    private static void agentsApi() {
+        var source = """
+                {"agentsapi":1,"title":"Example","version":"2","topics":{"Items":"Browse"},
+                 "headers":{"X-Company":{"requiredFor":["user"],"schema":{"type":"integer"}}},
+                 "schemas":{"Item":{"type":"object","properties":{"id":{"type":"string"}}}},
+                 "responses":{"401":{"description":"Unauthorized"}},
+                 "operations":{
+                   "getItem":{"method":"GET","path":"/items/{id}","topics":["Items"],"keywords":["vare"],
+                     "effects":["Reads cache"],"preconditions":["Select company"],"headers":["X-Company"],
+                     "inputs":{"path":{"id":{"required":true,"schema":{"type":"string"}}}},
+                     "returns":{"200":{"content":{"application/json":{"schema":{"$ref":"#/schemas/Item"}}}}},
+                     "sharedResponses":["401"]},
+                   "me":{"method":"GET","path":"/me","returns":{"204":{"description":"Empty"}}}
+                 }}
+                """;
+        var bytes = source.getBytes(StandardCharsets.UTF_8);
+        var api = new AgentsApi(bytes, "/agentsapi");
+        check(!Json.object(Json.parse(api.overview())).containsKey("schemas"));
+        equal(Json.object(Json.parse(api.topics())).get("Items"), "Browse");
+        check(api.schema("Item").isPresent() && api.schema("missing").isEmpty());
+        check(api.operation("missing").isEmpty());
+        check(!Json.object(Json.parse(api.operation("me").orElseThrow())).containsKey("headers"));
+        var page = Json.object(Json.parse(api.search("GET VaRe", 0)));
+        equal(Json.list(page.get("rows")), List.of(List.of("getItem", "GET", "/items/{id}", "", List.of("Reads cache"))));
+        equal(Json.list(Json.object(Json.parse(api.search("", Integer.MAX_VALUE))).get("rows")), List.of());
+        rejects(() -> api.search("a".repeat(257), 0));
+        rejects(() -> api.search("", -1));
+        rejects(() -> McpCompiler.compile(source.replace("agentsapi\":1", "agentsapi\":2").getBytes(StandardCharsets.UTF_8)));
+        var compiled = McpCompiler.compile(bytes, Set.of("getItem"), true);
+        equal(compiled.tools(), 1);
+        var tool = new CompiledTool(Json.list(Json.object(Json.parse(compiled.catalog())).get("tools")).getFirst());
+        var request = tool.request(Json.map("path", Json.map("id", "a"), "headers", Json.map("X-Company", 42)), 1024);
+        equal(request.path(), "/items/a");
+        equal(request.headers().get("X-Company"), "42");
+        check(Json.object(Json.object(tool.definition.get("outputSchema")).get("$defs")).containsKey("Item"));
+        var discovery = new McpDiscovery(Map.of(tool.name, tool), List.of());
+        equal(discovery.search(Json.map("query", "vare")).get("totalMatches"), 1);
+        var described = Json.list(discovery.describe(Json.map("operation", "getItem")).get("operations"));
+        equal(Json.object(Json.object(described.getFirst()).get("guidance")).get("effects"), List.of("Reads cache"));
     }
 
     private static void compiler() {

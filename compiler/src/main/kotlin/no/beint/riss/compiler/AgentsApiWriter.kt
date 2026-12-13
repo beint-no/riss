@@ -1,0 +1,66 @@
+package no.beint.riss.compiler
+
+import com.google.devtools.ksp.symbol.KSFunctionDeclaration
+import no.beint.riss.model.OpenApi
+
+internal fun agentGuidance(function: KSFunctionDeclaration): Map<String, Any> {
+    val annotation = function.annotation(Names.AGENT_OPERATION) ?: return emptyMap()
+    return buildMap {
+        for (field in listOf("keywords", "preconditions", "effects")) {
+            annotation.strings(field).takeIf { it.isNotEmpty() }?.let { put(field, it) }
+        }
+        annotation.string("retry")?.let { put("retry", it) }
+        val outcomes = annotation.annotations("outcomes").map {
+            mapOf("condition" to it.string("condition"), "action" to it.string("action"))
+        }
+        if (outcomes.isNotEmpty()) put("outcomes", outcomes)
+    }
+}
+
+/** Compile directly from controller operations and shared wire types, keyed by stable operation ID. */
+internal object AgentsApiWriter : ContractFields("#/schemas/") {
+    fun write(document: OpenApi, globals: SharedFields, operations: List<ScannedOperation>): ByteArray {
+        val catalog = obj(
+            "agentsapi" to 1,
+            "title" to document.info().title(),
+            "version" to document.info().version(),
+            "description" to document.info().description(),
+            "servers" to document.servers().map(::server).ifEmpty { null },
+            "auth" to document.security().map(::security).ifEmpty { null },
+            "schemes" to document.components().securitySchemes().mapValues { securityScheme(it.value) }.ifEmpty { null },
+            "headers" to globals.headers.mapValues { (name, header) ->
+                val contexts = globals.requiredFor[name].orEmpty()
+                val fields = parameter(header) - "name" - "in"
+                if (header.required() || contexts.isEmpty()) fields
+                else fields - "required" + ("requiredFor" to contexts)
+            },
+            "responses" to globals.responses.mapValues { response(it.value) },
+            "topics" to document.tags().associate { it.name() to it.description().orEmpty() },
+            "operations" to operations.associate { it.operation.operationId() to card(it, globals) },
+            "schemas" to document.components().schemas().mapValues { schema(it.value) },
+        )
+        return CompactJsonWriter.write(catalog).encodeToByteArray()
+    }
+
+    private fun card(scanned: ScannedOperation, globals: SharedFields): Map<String, Any> {
+        val operation = scanned.operation
+        val (headers, parameters) = operation.parameters().partition(globals::isShared)
+        val shared = operation.responses().filter { (code, value) -> globals.responses[code] === value }.keys
+        return obj(
+            "method" to scanned.method.uppercase(),
+            "path" to scanned.path,
+            "title" to operation.summary(),
+            "description" to operation.description()?.takeUnless { it == operation.summary() },
+            "topics" to operation.tags().ifEmpty { null },
+            "deprecated" to operation.deprecated().takeIf { it },
+            "auth" to operation.security().map(::security).ifEmpty { null },
+            "headers" to headers.map { it.name() }.ifEmpty { null },
+            "inputs" to parameters.groupBy { it.locatedIn() }.mapValues { (_, group) ->
+                group.associate { it.name() to parameter(it) - "in" - "name" }
+            }.ifEmpty { null },
+            "body" to operation.requestBody()?.let(::requestBody),
+            "returns" to (operation.responses() - shared).mapValues { response(it.value) }.ifEmpty { null },
+            "sharedResponses" to shared.sorted().ifEmpty { null },
+        ) + scanned.guidance
+    }
+}

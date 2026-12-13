@@ -1,24 +1,22 @@
 # Riss MCP
 
-A build-time OpenAPI-to-MCP compiler and a small tools server. Requires JDK 27.
+A build-time [AgentsAPI](../AgentsAPI.md) and OpenAPI compiler for MCP and a small tools server. Requires JDK 27.
 There are **no dependencies**, including on other Riss modules or test libraries.
 
-The module accepts an OpenAPI 3.1 JSON document and emits a portable tool catalog.
+The module accepts AgentsAPI 1 or OpenAPI 3.1 JSON and emits a portable tool catalog.
 At runtime it loads that catalog, serves pre-encoded tool discovery, and turns
 tool arguments into requests to a fixed API origin. It never scans application
 classes, resolves annotations, downloads schemas, or parses OpenAPI at runtime.
 
-The existing Riss annotation processor, plugin, model, Spring adapter, and runtime
-are unchanged. No existing task depends on MCP. To extract this module, move this
-directory and supply an ordinary Java build; its only integration contract is JSON.
+The module also exposes the read-only AgentsApi catalog reader. Applications choose which documents to serve.
 
 ## Build and compile
 
-MCP is available as `no.beint.riss:mcp:0.6.2`.
+MCP is available as `no.beint.riss:mcp:0.7.0`.
 
 ```sh
 ./gradlew :mcp:build
-java -jar mcp/build/libs/mcp-0.6.2.jar compile \
+java -jar mcp/build/libs/mcp-0.7.0.jar compile \
   --spec /path/to/openapi.json \
   --out /path/to/build/mcp/catalog.json
 ```
@@ -34,13 +32,13 @@ For example, from ReAI's checkout:
 ```sh
 ./gradlew :public-api:rissSpec
 java -jar "$RISS_MCP_JAR" compile \
-  --spec public-api/build/riss/spec/no/reai/public_api/riss/generated/RissSpec.json \
+  --spec public-api/build/riss/spec/no/reai/public_api/riss/generated/RissSpec.agents.json \
   --out build/mcp/public.json
 ```
 
 Utin's corresponding input is
 `public-api/build/riss/spec/no/utin/public_api/riss/generated/RissSpec.json`.
-There is no app source, annotation, security-chain, or dependency change to make.
+
 
 All supported operations are compiled by default. Use `--include name1,name2` for
 an explicit tool set. Unknown names and unsupported explicitly selected operations

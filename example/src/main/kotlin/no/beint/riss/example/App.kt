@@ -22,6 +22,7 @@ import no.beint.riss.validation.Valid
 import no.beint.riss.ParameterObject
 import no.beint.riss.RissDefaultResponse
 import no.beint.riss.RissDocument
+import no.beint.riss.AgentOperation
 import no.beint.riss.RissGlobalHeader
 import no.beint.riss.RissObjectSchema
 import no.beint.riss.RissProperty
@@ -55,6 +56,7 @@ fun main(args: Array<String>) {
 
 @RissDocument(
     name = "example",
+    agents = true,
     title = "Riss example API",
     version = "v1",
     description = "Compile-time OpenAPI 3.1 document for the Riss example.",
@@ -99,7 +101,8 @@ fun main(args: Array<String>) {
 )
 @RissGlobalHeader(
     name = "X-Tenant-Id",
-    description = "Optional tenant id",
+    description = "Tenant id for user tokens",
+    requiredFor = ["user token"],
     type = "integer",
     format = "int32",
     skipTypes = [HealthApi::class],
@@ -175,6 +178,13 @@ class FeatureApi {
     fun get(@PathVariable @Positive id: Int): ResponseEntity<FeatureRes> = ResponseEntity.notFound().build()
 
     @PostMapping
+    @AgentOperation(
+        keywords = ["add"],
+        preconditions = ["Choose a tenant"],
+        effects = ["Creates a feature"],
+        retry = "Check for an existing feature before repeating",
+        outcomes = [AgentOperation.Outcome(condition = "201", action = "Use the returned ID")],
+    )
     @Operation(summary = "Create feature", description = "Creates a feature.")
     @ApiResponse(responseCode = "201", description = "Feature created")
     fun create(@Valid @RequestBody request: FeatureReq): ResponseEntity<FeatureRes> =
