@@ -22,6 +22,7 @@ internal data class AssembledDocument(
     val document: OpenApi,
     val files: List<KSFile>,
     val specName: String,
+    val globals: SharedFields,
 )
 
 internal class DocumentAssembler(
@@ -79,7 +80,12 @@ internal class DocumentAssembler(
         securityRequirements(declared, documentAnnotation).forEach(builder::security)
         servers(declared).forEach(builder::server)
         val files = (operations.mapNotNull { it.file } + listOfNotNull(declared?.containingFile)).distinct()
-        return AssembledDocument(builder.build(), files, specName)
+        val globals = SharedFields(
+            headers.map { it.parameter },
+            defaultResponses,
+            headers.associate { it.name to it.requiredFor },
+        )
+        return AssembledDocument(builder.build(), files, specName, globals)
     }
 
     private fun info(declared: KSClassDeclaration?, annotation: KSAnnotation?): Info {
@@ -107,7 +113,7 @@ internal class DocumentAssembler(
     ) {
         var operation = scanned.operation
         headers.forEach { header ->
-            if (header.appliesTo(scanned.controller) && operation.parameters().none { it.name() == header.name && it.locatedIn() == "header" }) {
+            if (header.appliesTo(scanned.controller) && operation.parameters().none { it.name().equals(header.name, ignoreCase = true) && it.locatedIn() == "header" }) {
                 operation = operation.withParameters(operation.parameters() + header.parameter)
             }
         }
@@ -263,6 +269,7 @@ internal class DocumentAssembler(
                 type = annotation.string("type") ?: "string",
                 format = annotation.string("format"),
                 required = annotation.bool("required") == true,
+                requiredFor = annotation.strings("requiredFor"),
                 skipTypes = annotation.types("skipTypes").mapNotNull { it.declaration.qualifiedName?.asString() }.toSet(),
                 onlyTypes = annotation.types("onlyTypes").mapNotNull { it.declaration.qualifiedName?.asString() }.toSet(),
                 skipPackages = annotation.strings("skipPackages").toSet(),
@@ -339,6 +346,7 @@ internal class DocumentAssembler(
         val type: String,
         val format: String?,
         val required: Boolean,
+        val requiredFor: List<String>,
         val skipTypes: Set<String>,
         val onlyTypes: Set<String>,
         val skipPackages: Set<String>,

@@ -15,12 +15,13 @@ import java.math.BigDecimal
 import java.math.BigInteger
 
 /** Serializes the compiled document as compact JSON. YAML is not a supported encoding. */
-internal object OpenApiWriter {
-    fun write(document: OpenApi): ByteArray = writeString(document).toByteArray(Charsets.UTF_8)
+internal object OpenApiWriter : ContractFields(SCHEMA_PREFIX) {
+    fun write(document: OpenApi, globals: SharedFields = SharedFields()): ByteArray =
+        CompactJsonWriter.write(tree(document, globals)).encodeToByteArray()
 
-    fun writeString(document: OpenApi): String = CompactJsonWriter.write(tree(document))
+    fun writeString(document: OpenApi): String = write(document).decodeToString()
 
-    private fun tree(document: OpenApi): Map<String, Any> = obj(
+    private fun tree(document: OpenApi, globals: SharedFields): Map<String, Any> = obj(
         "openapi" to OpenApi.VERSION,
         "jsonSchemaDialect" to OpenApi.JSON_SCHEMA_DIALECT,
         "info" to obj(
@@ -35,28 +36,64 @@ internal object OpenApiWriter {
         "security" to document.security().map(::security).ifEmpty { null },
         "tags" to document.tags().map(::tag).ifEmpty { null },
         "paths" to document.paths().mapValues { (_, item) ->
-            item.operations().mapValues { (_, operation) -> operation(operation) }
+            item.operations().mapValues { (_, operation) -> operation(operation, globals) }
         },
-        "components" to components(document),
+        "components" to components(document, globals),
     )
 
-    private fun components(document: OpenApi): Map<String, Any>? {
+    private fun components(document: OpenApi, globals: SharedFields): Map<String, Any>? {
         val schemas = document.components().schemas()
         val schemes = document.components().securitySchemes()
-        if (schemas.isEmpty() && schemes.isEmpty()) return null
         return obj(
+            "parameters" to globals.headers.mapValues { parameter(it.value) }.ifEmpty { null },
+            "responses" to globals.responses.mapValues { response(it.value) }.ifEmpty { null },
             "schemas" to schemas.mapValues { (_, schema) -> schema(schema) }.ifEmpty { null },
             "securitySchemes" to schemes.mapValues { (_, scheme) -> securityScheme(scheme) }.ifEmpty { null },
-        )
+        ).ifEmpty { null }
     }
 
-    private fun server(server: Server) = obj("url" to server.url(), "description" to server.description())
+    private fun operation(operation: Operation, globals: SharedFields) = obj(
+        "tags" to operation.tags().ifEmpty { null },
+        "summary" to operation.summary(),
+        "description" to operation.description(),
+        "operationId" to operation.operationId(),
+        "deprecated" to operation.deprecated().takeIf { it },
+        "parameters" to operation.parameters().map {
+            if (globals.isShared(it)) mapOf("\$ref" to "#/components/parameters/${it.name()}") else parameter(it)
+        }.ifEmpty { null },
+        "requestBody" to operation.requestBody()?.let(::requestBody),
+        "responses" to operation.responses().mapValues { (code, response) ->
+            if (globals.responses[code] === response) mapOf("\$ref" to "#/components/responses/$code") else response(response)
+        },
+        "security" to operation.security().map(::security).ifEmpty { null },
+    )
+}
 
-    private fun tag(tag: Tag) = obj("name" to tag.name(), "description" to tag.description())
+private const val SCHEMA_PREFIX = "#/components/schemas/"
 
-    private fun security(requirement: SecurityRequirement) = mapOf(requirement.name() to requirement.scopes())
+// Only reference injected instances. Explicit controller overrides always stay local.
+internal class SharedFields(
+    parameters: List<Parameter> = emptyList(),
+    defaults: Map<String, Response> = emptyMap(),
+    val requiredFor: Map<String, List<String>> = emptyMap(),
+) {
+    private val key = Regex("[A-Za-z0-9._-]+")
+    val headers = parameters.groupBy { it.name() }
+        .filter { (name, values) -> key.matches(name) && values.size == 1 }
+        .mapValues { it.value.single() }
+    val responses = defaults.filterKeys(key::matches)
 
-    private fun securityScheme(scheme: SecurityScheme) = obj(
+    fun isShared(parameter: Parameter) = headers[parameter.name()] === parameter
+}
+
+internal abstract class ContractFields(private val schemaPrefix: String) {
+    protected fun server(server: Server) = obj("url" to server.url(), "description" to server.description())
+
+    protected fun tag(tag: Tag) = obj("name" to tag.name(), "description" to tag.description())
+
+    protected fun security(requirement: SecurityRequirement) = mapOf(requirement.name() to requirement.scopes())
+
+    protected fun securityScheme(scheme: SecurityScheme) = obj(
         "type" to scheme.type(),
         "description" to scheme.description(),
         "scheme" to scheme.scheme(),
@@ -65,19 +102,7 @@ internal object OpenApiWriter {
         "in" to scheme.`in`(),
     )
 
-    private fun operation(operation: Operation) = obj(
-        "tags" to operation.tags().ifEmpty { null },
-        "summary" to operation.summary(),
-        "description" to operation.description(),
-        "operationId" to operation.operationId(),
-        "deprecated" to operation.deprecated().takeIf { it },
-        "parameters" to operation.parameters().map(::parameter).ifEmpty { null },
-        "requestBody" to operation.requestBody()?.let(::requestBody),
-        "responses" to operation.responses().mapValues { (_, response) -> response(response) },
-        "security" to operation.security().map(::security).ifEmpty { null },
-    )
-
-    private fun parameter(parameter: Parameter) = obj(
+    protected fun parameter(parameter: Parameter) = obj(
         "name" to parameter.name(),
         "in" to parameter.locatedIn(),
         "description" to parameter.description(),
@@ -88,18 +113,18 @@ internal object OpenApiWriter {
         "schema" to schema(parameter.schema()),
     )
 
-    private fun requestBody(body: RequestBody) = obj(
+    protected fun requestBody(body: RequestBody) = obj(
         "description" to body.description(),
         "required" to body.required(),
         "content" to content(body.content()),
     )
 
-    private fun response(response: Response) = obj(
+    protected fun response(response: Response) = obj(
         "description" to response.description(),
         "content" to response.content().takeIf { it.isNotEmpty() }?.let(::content),
     )
 
-    private fun content(content: Map<String, MediaType>) =
+    protected fun content(content: Map<String, MediaType>) =
         content.mapValues { (type, media) ->
             // Outside JSON the bytes are the body itself, not a base64 string.
             val schema = media.schema().takeUnless { "json" !in type && it.format() == "byte" }
@@ -107,10 +132,10 @@ internal object OpenApiWriter {
             obj("schema" to schema(schema), "example" to literal(media.example(), schema.types()))
         }
 
-    private fun schema(schema: Schema): Map<String, Any> {
+    protected fun schema(schema: Schema): Map<String, Any> {
         if (schema.ref() != null && schema.anyOf().isEmpty() && schema.oneOf().isEmpty()) {
             return obj(
-                "\$ref" to schema.ref(),
+                "\$ref" to schema.ref().let { if (it.startsWith(SCHEMA_PREFIX)) schemaPrefix + it.removePrefix(SCHEMA_PREFIX) else it },
                 "description" to schema.description(),
                 "default" to schema.defaultValue(),
                 "example" to schema.example(),
@@ -153,7 +178,7 @@ internal object OpenApiWriter {
         )
     }
 
-    private fun literal(value: String?, types: Collection<String> = emptyList()): Any? {
+    protected fun literal(value: String?, types: Collection<String> = emptyList()): Any? {
         if (value == null) return null
         if ("boolean" in types) {
             return when (value) {
@@ -168,7 +193,7 @@ internal object OpenApiWriter {
         return value
     }
 
-    private fun obj(vararg entries: Pair<String, Any?>): Map<String, Any> {
+    protected fun obj(vararg entries: Pair<String, Any?>): Map<String, Any> {
         val map = linkedMapOf<String, Any>()
         entries.forEach { (key, value) ->
             if (value != null) {

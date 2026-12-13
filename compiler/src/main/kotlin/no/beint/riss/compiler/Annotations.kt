@@ -28,6 +28,7 @@ internal object Names {
     const val SPRINGDOC_PARAMETER_OBJECT = "org.springdoc.core.annotations.ParameterObject"
     const val RISS_PARAMETER_OBJECT = "no.beint.riss.ParameterObject"
     const val RISS_IGNORE = "no.beint.riss.RissIgnore"
+    const val AGENT_OPERATION = "no.beint.riss.AgentOperation"
     const val RISS_DOCUMENT = "no.beint.riss.RissDocument"
     const val RISS_SECURITY_SCHEME = "no.beint.riss.RissSecurityScheme"
     const val RISS_SECURITY_SCHEMES = "no.beint.riss.RissSecuritySchemes"

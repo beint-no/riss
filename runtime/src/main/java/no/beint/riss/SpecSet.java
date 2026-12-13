@@ -8,6 +8,11 @@ public interface SpecSet {
 
     byte[] json();
 
+    /** Returns the standalone AgentsAPI catalog when enabled for this document. */
+    default byte[] agentsJson() {
+        return null;
+    }
+
     /** Returns an optional gzip encoding of {@link #json()}, or null when unavailable. */
     default byte[] gzipJson() {
         return null;

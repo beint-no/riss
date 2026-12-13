@@ -20,6 +20,9 @@ public @interface RissGlobalHeader {
 
     boolean required() default false;
 
+    /** Credential contexts requiring this otherwise optional header in AgentsAPI. */
+    String[] requiredFor() default {};
+
     Class<?>[] skipTypes() default {};
 
     Class<?>[] onlyTypes() default {};

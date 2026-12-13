@@ -80,7 +80,7 @@ private class RissProcessor(
                         return emptyList()
                     }
                     SpecEmitter(codeGenerator, options.generatedPackage, options.registryName)
-                        .emit(assembled.document, assembled.specName, assembled.files)
+                        .emit(assembled, operations.takeIf { documentAnnotation?.bool("agents") == true })
                 }
             } else if (diagnostics.problems.isNotEmpty()) {
                 diagnostics.problems.forEach { problem ->
