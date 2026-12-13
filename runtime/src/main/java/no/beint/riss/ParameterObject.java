@@ -6,7 +6,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Flatten a type's properties into query parameters. Replaces SpringDoc {@code ParameterObject}.
+ * Flatten a type's properties into query parameters.
  */
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.PARAMETER)

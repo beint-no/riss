@@ -539,7 +539,6 @@ internal class ControllerScanner(
 
     private fun parameterObject(parameter: KSValueParameter): Boolean =
         parameter.annotation(Names.RISS_PARAMETER_OBJECT) != null ||
-            parameter.annotation(Names.SPRINGDOC_PARAMETER_OBJECT) != null ||
             parameter.annotation(Names.MODEL_ATTRIBUTE) != null
 
     private fun parameterName(parameter: KSValueParameter, annotationName: String): String? {

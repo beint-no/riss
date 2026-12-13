@@ -330,7 +330,6 @@ internal class ValidationCompiler(
             val isRequestBody = param.annotation(Names.REQUEST_BODY) != null
             val isStructuredInput = isRequestBody ||
                 param.annotation(Names.RISS_PARAMETER_OBJECT) != null ||
-                param.annotation(Names.SPRINGDOC_PARAMETER_OBJECT) != null ||
                 param.annotation(Names.REQUEST_PART) != null
             val hasDirectValid = param.hasAny(Names.VALID_ANNOTATIONS) || param.annotation(Names.VALIDATED) != null
             val container = containerKind(type)

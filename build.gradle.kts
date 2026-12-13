@@ -14,7 +14,7 @@ plugins {
 
 allprojects {
     group = "no.beint.riss"
-    version = "0.9.0"
+    version = "0.10.0"
 }
 
 tasks.register("printReleaseVersion") {
@@ -65,12 +65,13 @@ subprojects {
                 name.set("Riss ${project.name}")
                 description.set(
                     when (project.name) {
-                        "model" -> "OpenAPI 3.1 document model for the Riss compiler."
+                        "model" -> "Shared contract model for AgentsAPI and OpenAPI 3.1."
                         "runtime" -> "Dependency-free Java runtime that serves a compiled Riss spec."
-                        "compiler" -> "Build-time Kotlin and Java OpenAPI compiler for Riss."
-                        "spring" -> "Spring MVC adapter that serves the Riss spec and UI."
-                        "gradle-plugin" -> "Gradle plugin for compiling Riss OpenAPI documents."
-                        else -> "Compile-time OpenAPI 3.1 publisher for Java and Kotlin applications."
+                        "compiler" -> "KSP compiler for AgentsAPI, OpenAPI 3.1 and request validation."
+                        "spring" -> "Spring MVC validation and optional OpenAPI endpoints."
+                        "gradle-plugin" -> "Gradle integration for Riss catalogs and validators."
+                        "mcp" -> "AgentsAPI discovery and dependency-free MCP tools for HTTP APIs."
+                        else -> "Compile-time HTTP contracts and validation for Spring MVC."
                     },
                 )
                 inceptionYear.set("2026")

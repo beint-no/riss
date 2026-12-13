@@ -25,7 +25,6 @@ internal object Names {
     const val REQUEST_BODY = "org.springframework.web.bind.annotation.RequestBody"
     const val REQUEST_PART = "org.springframework.web.bind.annotation.RequestPart"
     const val MODEL_ATTRIBUTE = "org.springframework.web.bind.annotation.ModelAttribute"
-    const val SPRINGDOC_PARAMETER_OBJECT = "org.springdoc.core.annotations.ParameterObject"
     const val RISS_PARAMETER_OBJECT = "no.beint.riss.ParameterObject"
     const val RISS_IGNORE = "no.beint.riss.RissIgnore"
     const val AGENT_OPERATION = "no.beint.riss.AgentOperation"

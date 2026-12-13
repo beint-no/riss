@@ -13,6 +13,11 @@ import java.util.Optional;
 public final class AgentsApi {
     private record Entry(String id, String primary, String secondary, List<String> topics, List<String> scopes,
                          List<Object> row) {
+        boolean matches(String topic, String scope) {
+            return (scope.isEmpty() || scope.equals("all") || scopes.contains(scope))
+                    && (topic.isEmpty() || topics.contains(topic));
+        }
+
         int score(List<String> tokens) {
             int score = 0;
             for (var token : tokens) {
@@ -25,8 +30,9 @@ public final class AgentsApi {
         }
     }
 
-    private final Map<String, Object> operations;
-    private final Map<String, Object> schemas;
+    private final Map<String, byte[]> operations = new LinkedHashMap<>();
+    private final Map<String, byte[]> schemas = new LinkedHashMap<>();
+    private final byte[] topicBytes;
     private final Map<String, Object> topics;
     private final List<Entry> index = new ArrayList<>();
     private final byte[] overview;
@@ -36,13 +42,16 @@ public final class AgentsApi {
     public AgentsApi(byte[] catalog, String basePath) {
         var document = Json.object(Json.parse(catalog));
         checkVersion(document);
-        operations = Json.object(document.remove("operations"));
-        schemas = Json.object(document.remove("schemas"));
+        var cards = Json.object(document.remove("operations"));
+        Json.object(document.remove("schemas")).forEach((name, value) -> schemas.put(name, Json.bytes(value)));
         topics = Json.object(document.remove("topics"));
+        topicBytes = Json.bytes(topics);
         var groups = new TopicIndex();
-        scoped = operations.values().stream().anyMatch(raw -> Json.object(raw).containsKey("scopes"));
-        operations.forEach((id, raw) -> {
+        scoped = cards.values().stream().anyMatch(raw -> Json.object(raw).containsKey("scopes"));
+        cards.forEach((id, raw) -> {
             var card = Json.object(raw);
+            card.put("id", id);
+            operations.put(id, Json.bytes(card));
             var method = Json.string(card.get("method"));
             var path = Json.string(card.get("path"));
             var title = card.getOrDefault("title", "");
@@ -57,6 +66,7 @@ public final class AgentsApi {
                     card.getOrDefault("description", "").toString().toLowerCase(Locale.ROOT),
                     names, scopes, row));
         });
+        index.sort(Comparator.comparing(Entry::id));
         document.put("operations", operations.size());
         document.put("topics", groups.grouped());
         document.put("get", Json.map("topics", basePath + "/topics",
@@ -75,18 +85,14 @@ public final class AgentsApi {
     }
 
     public byte[] overview() { return overview.clone(); }
-    public byte[] topics() { return Json.bytes(topics); }
+    public byte[] topics() { return topicBytes.clone(); }
 
     public Optional<byte[]> operation(String id) {
-        return Optional.ofNullable(operations.get(id)).map(value -> {
-            var card = new LinkedHashMap<>(Json.object(value));
-            card.put("id", id);
-            return Json.bytes(card);
-        });
+        return Optional.ofNullable(operations.get(id)).map(byte[]::clone);
     }
 
     public Optional<byte[]> schema(String name) {
-        return Optional.ofNullable(schemas.get(name)).map(Json::bytes);
+        return Optional.ofNullable(schemas.get(name)).map(byte[]::clone);
     }
 
     public byte[] search(String query, int offset) {
@@ -95,22 +101,35 @@ public final class AgentsApi {
 
     public byte[] search(String query, int offset, String topic, String scope) {
         if (query.length() > 256 || offset < 0) throw new IllegalArgumentException("Invalid search");
-        var tokens = Arrays.stream(query.toLowerCase(Locale.ROOT).split("\\s+")).filter(s -> !s.isEmpty()).distinct().toList();
-        record Match(Entry entry, int score) {}
-        var matches = index.stream()
-                .filter(entry -> scope.isEmpty() || scope.equals("all") || entry.scopes.contains(scope))
-                .filter(entry -> topic.isEmpty() || entry.topics.contains(topic))
-                .map(entry -> new Match(entry, entry.score(tokens)))
-                .filter(m -> m.score >= 0)
-                .sorted(Comparator.comparingInt(Match::score).reversed().thenComparing(m -> m.entry.id))
-                .toList();
-        var rows = matches.stream().skip(offset).limit(15).map(m -> m.entry.row).toList();
+        var tokens = query.isEmpty() ? List.<String>of()
+                : Arrays.stream(query.toLowerCase(Locale.ROOT).split("\\s+")).filter(s -> !s.isEmpty()).distinct().toList();
+        var rows = new ArrayList<List<Object>>(15);
+        int total = 0;
+        if (tokens.isEmpty()) {
+            // Browse in ID order without allocating or sorting a result for every operation.
+            for (var entry : index) {
+                if (!entry.matches(topic, scope)) continue;
+                if (total++ >= offset && rows.size() < 15) rows.add(entry.row);
+            }
+        } else {
+            record Match(Entry entry, int score) {}
+            var matches = new ArrayList<Match>();
+            for (var entry : index) {
+                if (!entry.matches(topic, scope)) continue;
+                int score = entry.score(tokens);
+                if (score >= 0) matches.add(new Match(entry, score));
+            }
+            // Stable sort preserves ID order for equal scores.
+            matches.sort(Comparator.comparingInt(Match::score).reversed());
+            total = matches.size();
+            for (int i = offset; i < total && rows.size() < 15; i++) rows.add(matches.get(i).entry.row);
+        }
         var columns = scoped ? List.of("id", "method", "path", "title", "effects", "scopes")
                 : List.of("id", "method", "path", "title", "effects");
-        var result = Json.map("total", matches.size(), "columns", columns, "rows", rows);
-        if (!matches.isEmpty() && topics.get(topic) instanceof String description && !description.isBlank())
+        var result = Json.map("total", total, "columns", columns, "rows", rows);
+        if (total > 0 && topics.get(topic) instanceof String description && !description.isBlank())
             result.put("topicDescription", description);
-        if (offset + rows.size() < matches.size()) result.put("nextOffset", offset + rows.size());
+        if (offset + rows.size() < total) result.put("nextOffset", offset + rows.size());
         return Json.bytes(result);
     }
 }
