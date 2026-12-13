@@ -20,6 +20,7 @@ internal fun agentGuidance(function: KSFunctionDeclaration): Map<String, Any> {
 /** Compile directly from controller operations and shared wire types, keyed by stable operation ID. */
 internal object AgentsApiWriter : ContractFields("#/schemas/") {
     fun write(document: OpenApi, globals: SharedFields, operations: List<ScannedOperation>): ByteArray {
+        val scoped = globals.scopeHeaders.isNotEmpty() || operations.any { it.scopes.isNotEmpty() }
         val catalog = obj(
             "agentsapi" to 1,
             "title" to document.info().title(),
@@ -30,27 +31,33 @@ internal object AgentsApiWriter : ContractFields("#/schemas/") {
             "schemes" to document.components().securitySchemes().mapValues { securityScheme(it.value) }.ifEmpty { null },
             "headers" to globals.headers.mapValues { (name, header) ->
                 val contexts = globals.requiredFor[name].orEmpty()
-                val fields = parameter(header) - "name" - "in"
+                val fields = parameter(header) - "name" - "in" + obj("scope" to globals.scopeHeaders[name.lowercase()])
                 if (header.required() || contexts.isEmpty()) fields
                 else fields - "required" + ("requiredFor" to contexts)
             },
             "responses" to globals.responses.mapValues { response(it.value) },
             "topics" to document.tags().associate { it.name() to it.description().orEmpty() },
-            "operations" to operations.associate { it.operation.operationId() to card(it, globals) },
+            "operations" to operations.associate { it.operation.operationId() to card(it, globals, scoped) },
             "schemas" to document.components().schemas().mapValues { schema(it.value) },
         )
         return CompactJsonWriter.write(catalog).encodeToByteArray()
     }
 
-    private fun card(scanned: ScannedOperation, globals: SharedFields): Map<String, Any> {
+    private fun card(scanned: ScannedOperation, globals: SharedFields, scoped: Boolean): Map<String, Any> {
         val operation = scanned.operation
         val (headers, parameters) = operation.parameters().partition(globals::isShared)
+        val scopes = if (scoped) {
+            val selected = operation.parameters().filter { it.locatedIn() == "header" }
+                .mapNotNull { globals.scopeHeaders[it.name().lowercase()] }
+            (selected + scanned.scopes).distinct().sorted().ifEmpty { listOf("global") }
+        } else null
         val shared = operation.responses().filter { (code, value) -> globals.responses[code] === value }.keys
         return obj(
             "method" to scanned.method.uppercase(),
             "path" to scanned.path,
             "title" to operation.summary(),
             "description" to operation.description()?.takeUnless { it == operation.summary() },
+            "scopes" to scopes,
             "topics" to operation.tags().ifEmpty { null },
             "deprecated" to operation.deprecated().takeIf { it },
             "auth" to operation.security().map(::security).ifEmpty { null },

@@ -39,6 +39,7 @@ final class AgentsApiBindings {
             var operation = Json.map("operationId", id, "parameters", parameters, "responses", returns,
                     "requestBody", card.get("body"), "summary", card.get("title"), "tags", card.get("topics"),
                     "description", card.getOrDefault("description", ""));
+            if (card.containsKey("scopes")) operation.put("scopes", card.get("scopes"));
             var guidance = new LinkedHashMap<String, Object>();
             for (var key : List.of("keywords", "effects", "preconditions", "retry", "outcomes", "deprecated"))
                 if (card.containsKey(key)) guidance.put(key, card.get(key));

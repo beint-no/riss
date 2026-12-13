@@ -182,6 +182,7 @@ public final class McpCompiler {
         var entry = Json.map("tool", tool, "method", method.toUpperCase(Locale.ROOT), "path", path,
                 "parameters", bindings, "bodyType", bodyType, "bodyParts", bodyParts);
         if (!document.containsKey("openapi") && operation.containsKey("guidance")) entry.put("guidance", operation.get("guidance"));
+        if (!document.containsKey("openapi") && operation.containsKey("scopes")) entry.put("scopes", operation.get("scopes"));
         var tags = operationTags(operation);
         if (!tags.isEmpty()) entry.put("tags", tags);
         return entry;

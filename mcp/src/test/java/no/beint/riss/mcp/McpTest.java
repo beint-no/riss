@@ -137,6 +137,32 @@ public final class McpTest {
         rejects(() -> api.search("a".repeat(257), 0));
         rejects(() -> api.search("", -1));
         rejects(() -> McpCompiler.compile(source.replace("agentsapi\":1", "agentsapi\":2").getBytes(StandardCharsets.UTF_8)));
+        var scoped = Json.object(Json.parse(bytes));
+        var operations = Json.object(scoped.get("operations"));
+        Json.object(operations.get("getItem")).put("scopes", List.of("company", "workspace"));
+        Json.object(operations.get("me")).put("scopes", List.of("global"));
+        Json.object(operations.get("me")).put("topics", List.of("Items", "Identity"));
+        var index = new AgentsApi(Json.bytes(scoped), "/agentsapi");
+        var expected = Map.of("global", List.of("Identity", "Items"), "company", List.of("Items"), "workspace", List.of("Items"));
+        equal(Json.object(Json.parse(index.overview())).get("topics"), expected);
+        var selected = Json.object(Json.parse(index.search("vare", 0, "Items", "company")));
+        equal(selected.get("topicDescription"), "Browse");
+        equal(Json.list(selected.get("rows")), List.of(List.of("getItem", "GET", "/items/{id}", "",
+                List.of("Reads cache"), List.of("company", "workspace"))));
+        equal(Json.list(Json.object(Json.parse(index.search("vare", 0, "Items", "global"))).get("rows")), List.of());
+        equal(Json.list(Json.object(Json.parse(index.search("", 0, "Item", "company"))).get("rows")), List.of());
+        equal(Json.list(Json.object(Json.parse(index.search("", 1, "Items", ""))).get("rows")).size(), 1);
+        var scopedCatalog = Json.object(Json.parse(McpCompiler.compile(Json.bytes(scoped)).catalog()));
+        var scopedTools = new java.util.TreeMap<String, CompiledTool>();
+        for (var raw : Json.list(scopedCatalog.get("tools"))) {
+            var item = new CompiledTool(raw);
+            scopedTools.put(item.name, item);
+        }
+        var scopedDiscovery = new McpDiscovery(scopedTools, scopedCatalog.get("tags"));
+        equal(scopedDiscovery.search(Map.of()).get("topics"), expected);
+        equal(scopedDiscovery.search(Json.map("scope", "company", "tag", "Items")).get("topicDescription"), "Browse");
+        equal(scopedDiscovery.search(Json.map("scope", "global")).get("totalMatches"), 1);
+        equal(scopedDiscovery.search(Json.map("scope", "global", "query", "vare")).get("totalMatches"), 0);
         var compiled = McpCompiler.compile(bytes, Set.of("getItem"), true);
         equal(compiled.tools(), 1);
         var tool = new CompiledTool(Json.list(Json.object(Json.parse(compiled.catalog())).get("tools")).getFirst());

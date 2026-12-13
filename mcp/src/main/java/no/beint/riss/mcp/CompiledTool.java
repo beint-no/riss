@@ -14,6 +14,7 @@ final class CompiledTool {
     final String method;
     final String path;
     final List<String> tags;
+    final List<String> scopes;
     final String title;
     final String description;
     final Map<String, Object> guidance;
@@ -33,6 +34,7 @@ final class CompiledTool {
             throw new IllegalArgumentException("Invalid catalog method");
         path = Json.string(compiled.get("path"));
         McpCompiler.validatePath(path);
+        scopes = Json.list(compiled.getOrDefault("scopes", List.of())).stream().map(Json::string).toList();
         tags = compiled.get("tags") instanceof List<?> raw
                 ? raw.stream().filter(String.class::isInstance).map(String.class::cast).toList()
                 : List.of();

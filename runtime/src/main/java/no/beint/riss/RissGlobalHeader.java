@@ -12,6 +12,9 @@ import java.lang.annotation.Target;
 public @interface RissGlobalHeader {
     String name();
 
+    /** Optional context selected by this header, e.g. "tenant" or "workspace". */
+    String scope() default "";
+
     String description() default "";
 
     String type() default "string";

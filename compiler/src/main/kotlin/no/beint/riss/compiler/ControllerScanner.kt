@@ -25,6 +25,7 @@ internal data class ScannedOperation(
     val function: KSFunctionDeclaration,
     val file: KSFile?,
     val authorized: Boolean = false,
+    val scopes: List<String> = function.annotation(Names.AGENT_OPERATION)?.strings("scopes").orEmpty(),
     val guidance: Map<String, Any> = agentGuidance(function),
 )
 
@@ -466,6 +467,9 @@ internal class ControllerScanner(
             if (group.size == 1) {
                 merged += group[0]
                 return@forEach
+            }
+            if (group.map { it.scopes.toSet() }.distinct().size > 1) {
+                diagnostics.error("RISS-SCOPE", "handlers for the same operation must agree on scopes", group.first().function)
             }
             var operation = group.first().operation
             group.drop(1).forEach { next ->

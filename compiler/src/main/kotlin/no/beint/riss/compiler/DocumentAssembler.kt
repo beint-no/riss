@@ -54,6 +54,18 @@ internal class DocumentAssembler(
         val paths = linkedMapOf<String, PathItem>()
         val tags = linkedMapOf<String, Tag>()
         val headers = headers(declared)
+        val scopeHeaders = mutableMapOf<String, String>()
+        for ((name, declarations) in headers.groupBy { it.name.lowercase() }) {
+            val scopes = declarations.map { it.scope }.distinct()
+            if (scopes.size > 1) diagnostics.error("RISS-SCOPE", "conflicting scopes for header '$name'", declared)
+            scopes.singleOrNull()?.let { scopeHeaders[name] = it }
+        }
+        val scopeName = Regex("[a-z][a-z0-9_-]*")
+        for (scope in (scopeHeaders.values + operations.flatMap { it.scopes }).distinct()) {
+            if (!scope.matches(scopeName) || scope == "global" || scope == "all") {
+                diagnostics.error("RISS-SCOPE", "invalid scope '$scope': use a lowercase name other than global or all", declared)
+            }
+        }
         val declaredDefaults = defaultResponses(declared)
         val pathVariableCodes = declaredDefaults.filter { it.pathVariablesOnly }.map { it.code }.toSet()
         val defaultResponses = declaredDefaults.groupBy { it.code }.mapValues { (_, extras) ->
@@ -84,6 +96,7 @@ internal class DocumentAssembler(
             headers.map { it.parameter },
             defaultResponses,
             headers.associate { it.name to it.requiredFor },
+            scopeHeaders,
         )
         return AssembledDocument(builder.build(), files, specName, globals)
     }
@@ -270,6 +283,7 @@ internal class DocumentAssembler(
                 format = annotation.string("format"),
                 required = annotation.bool("required") == true,
                 requiredFor = annotation.strings("requiredFor"),
+                scope = annotation.string("scope"),
                 skipTypes = annotation.types("skipTypes").mapNotNull { it.declaration.qualifiedName?.asString() }.toSet(),
                 onlyTypes = annotation.types("onlyTypes").mapNotNull { it.declaration.qualifiedName?.asString() }.toSet(),
                 skipPackages = annotation.strings("skipPackages").toSet(),
@@ -347,6 +361,7 @@ internal class DocumentAssembler(
         val format: String?,
         val required: Boolean,
         val requiredFor: List<String>,
+        val scope: String?,
         val skipTypes: Set<String>,
         val onlyTypes: Set<String>,
         val skipPackages: Set<String>,
