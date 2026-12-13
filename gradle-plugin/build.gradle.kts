@@ -22,7 +22,7 @@ gradlePlugin {
             id = "no.beint.riss"
             implementationClass = "no.beint.riss.gradle.RissPlugin"
             displayName = "Riss compiler"
-            description = "Compile Spring MVC APIs into an OpenAPI 3.1 JSON document and compile-time validators"
+            description = "Compile Spring MVC APIs into AgentsAPI catalogs, OpenAPI 3.1 documents and validators"
         }
         create("rissValidation") {
             id = "no.beint.riss.validation"

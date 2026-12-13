@@ -6,23 +6,22 @@ There are **no dependencies**, including on other Riss modules or test libraries
 The module accepts AgentsAPI 1 or OpenAPI 3.1 JSON and emits a portable tool catalog.
 At runtime it loads that catalog, serves pre-encoded tool discovery, and turns
 tool arguments into requests to a fixed API origin. It never scans application
-classes, resolves annotations, downloads schemas, or parses OpenAPI at runtime.
+classes, resolves annotations, downloads schemas, or parses the source contract at runtime.
 
 The module also exposes the read-only AgentsApi catalog reader. Applications choose which documents to serve.
 
 ## Build and compile
 
-MCP is available as `no.beint.riss:mcp:0.9.0`.
+MCP is available as `no.beint.riss:mcp:0.10.0`.
 
 ```sh
 ./gradlew :mcp:build
-java -jar mcp/build/libs/mcp-0.9.0.jar compile \
-  --spec /path/to/openapi.json \
+java -jar mcp/build/libs/mcp-0.10.0.jar compile \
+  --spec /path/to/RissSpec.agents.json \
   --out /path/to/build/mcp/catalog.json
 ```
 
-Run `compile` after the app's existing OpenAPI generation step, as an optional
-build task. The output is deterministic, contains no credentials, and carries only
+Run `compile` after contract generation. The output is deterministic, contains no credentials, and carries only
 the schemas referenced by each tool. Deploy the catalog alongside the MCP JAR.
 Neither the catalog compiler nor the server needs the application on its classpath.
 
@@ -94,7 +93,7 @@ gateway. Stdio clients need no MCP HTTP authentication setup.
 Each server instance has one configured upstream identity. Everyone holding its
 MCP token uses that identity and its API permissions. Use separate instances or a
 custom executor for separate identities. Incoming MCP credentials are never sent
-to the API. No API credential is copied from the OpenAPI document or accepted in
+to the API. No API credential is copied from the source document or accepted in
 tool arguments. The executor never follows redirects or automatically retries a
 request, including writes.
 

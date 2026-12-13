@@ -62,7 +62,7 @@ public abstract class RissExtension {
     /** Require every {@code @RequestBody} parameter of a structured type to carry {@code @Valid}. */
     public abstract Property<Boolean> getLintRequireValidRequestBody();
 
-    /** Require every OpenAPI operation to declare an authorization annotation or match {@code lintPublicPaths}. */
+    /** Require every operation to declare an authorization annotation or match {@code lintPublicPaths}. */
     public abstract Property<Boolean> getLintRequireAuthorization();
 
     /** Qualified names of authorization annotations recognized by {@code lintRequireAuthorization} (including meta-annotations). */

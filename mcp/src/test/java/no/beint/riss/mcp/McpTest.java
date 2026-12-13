@@ -130,6 +130,27 @@ public final class McpTest {
         equal(Json.object(Json.parse(api.topics())).get("Items"), "Browse");
         check(api.schema("Item").isPresent() && api.schema("missing").isEmpty());
         check(api.operation("missing").isEmpty());
+        api.topics()[0] = 0;
+        api.operation("me").orElseThrow()[0] = 0;
+        api.schema("Item").orElseThrow()[0] = 0;
+        equal(Json.object(Json.parse(api.topics())).get("Items"), "Browse");
+        equal(Json.object(Json.parse(api.operation("me").orElseThrow())).get("id"), "me");
+        equal(Json.object(Json.parse(api.schema("Item").orElseThrow())).get("type"), "object");
+
+        var unsorted = Json.object(Json.parse(bytes));
+        var cards = Json.object(unsorted.get("operations"));
+        cards.clear();
+        for (int i = 16; i >= 1; i--) cards.put("item" + (100 + i), Json.map("method", "GET", "path", "/items/" + i));
+        var many = new AgentsApi(Json.bytes(unsorted), "/agentsapi");
+        for (var query : List.of("", "  ", "get")) {
+            var first = Json.object(Json.parse(many.search(query, 0)));
+            equal(Json.list(first.get("rows")).size(), 15);
+            equal(Json.list(Json.list(first.get("rows")).getFirst()).getFirst(), "item101");
+            equal(first.get("nextOffset").toString(), "15");
+            var last = Json.object(Json.parse(many.search(query, 15)));
+            equal(Json.list(last.get("rows")), List.of(List.of("item116", "GET", "/items/16", "", List.of())));
+            check(!last.containsKey("nextOffset"));
+        }
         check(!Json.object(Json.parse(api.operation("me").orElseThrow())).containsKey("headers"));
         var page = Json.object(Json.parse(api.search("GET VaRe", 0)));
         equal(Json.list(page.get("rows")), List.of(List.of("getItem", "GET", "/items/{id}", "", List.of("Reads cache"))));

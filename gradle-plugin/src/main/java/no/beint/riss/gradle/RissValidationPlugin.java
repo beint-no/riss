@@ -6,8 +6,8 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 
 /**
- * Gradle plugin that generates Riss compile-time validators without compiling an OpenAPI spec.
- * Intended for web-app, admin, or domain DTO modules that do not publish an OpenAPI document.
+ * Gradle plugin that generates Riss compile-time validators without compiling an API contract.
+ * Intended for web-app, admin, or domain DTO modules that do not publish an API contract.
  */
 public final class RissValidationPlugin implements Plugin<Project> {
     @Override
