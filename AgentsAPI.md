@@ -16,7 +16,7 @@ Use `no.beint.riss.mcp.AgentsApi` from the JDK-only `mcp` artifact to serve smal
 | `/agentsapi/operations/featureApi_create` | `operation("featureApi_create")` | One operation card |
 | `/agentsapi/schemas/FeatureReq` | `schema("FeatureReq")` | One JSON Schema |
 
-Return 404 for absent items and 400 for negative offsets or queries longer than 256 characters. Empty search lists all operations by ID. All words must match. An exact ID outranks a title or keyword, which outranks a description. The reader never calls the API. Discovery is separate from authorization.
+Return 404 for absent items and 400 for negative offsets or queries longer than 256 characters. Empty search lists all operations by ID. A query such as `GET /posts` filters by HTTP method and path prefix, with the exact path first. In keyword searches resource matches rank above HTTP verbs. All words must match. An exact ID outranks a title or keyword, which outranks a description. The reader never calls the API. Discovery is separate from authorization.
 
 ## Browse by scope
 
