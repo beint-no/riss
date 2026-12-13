@@ -29,6 +29,10 @@ class ExampleSpecTest {
         assertFalse(catalog.at("/headers/X-Tenant-Id").has("required"));
         var card = catalog.at("/operations/featureApi_create");
         assertEquals("X-Tenant-Id", card.at("/headers/0").asString());
+        assertEquals("tenant", catalog.at("/headers/X-Tenant-Id/scope").asString());
+        assertEquals("tenant", card.at("/scopes/0").asString());
+        assertEquals("workspace", card.at("/scopes/1").asString());
+        assertEquals("global", catalog.at("/operations/healthApi_health/scopes/0").asString());
         assertEquals("Creates a feature", card.at("/effects/0").asString());
         assertEquals("Choose a tenant", card.at("/preconditions/0").asString());
         assertEquals("Use the returned ID", card.at("/outcomes/0/action").asString());

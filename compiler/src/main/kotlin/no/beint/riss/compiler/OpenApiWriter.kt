@@ -76,6 +76,7 @@ internal class SharedFields(
     parameters: List<Parameter> = emptyList(),
     defaults: Map<String, Response> = emptyMap(),
     val requiredFor: Map<String, List<String>> = emptyMap(),
+    val scopeHeaders: Map<String, String> = emptyMap(),
 ) {
     private val key = Regex("[A-Za-z0-9._-]+")
     val headers = parameters.groupBy { it.name() }

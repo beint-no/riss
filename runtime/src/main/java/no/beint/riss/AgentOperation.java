@@ -9,6 +9,8 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.METHOD)
 public @interface AgentOperation {
+    /** Additional context names for discovery, independent of access control. */
+    String[] scopes() default {};
     String[] keywords() default {};
     String[] preconditions() default {};
     String[] effects() default {};

@@ -101,6 +101,7 @@ fun main(args: Array<String>) {
 )
 @RissGlobalHeader(
     name = "X-Tenant-Id",
+    scope = "tenant",
     description = "Tenant id for user tokens",
     requiredFor = ["user token"],
     type = "integer",
@@ -179,6 +180,7 @@ class FeatureApi {
 
     @PostMapping
     @AgentOperation(
+        scopes = ["workspace"],
         keywords = ["add"],
         preconditions = ["Choose a tenant"],
         effects = ["Creates a feature"],

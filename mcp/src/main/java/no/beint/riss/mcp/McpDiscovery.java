@@ -23,6 +23,7 @@ final class McpDiscovery {
             "type", "object",
             "properties", Json.map(
                     "query", Json.map("type", "string", "description", "Case-insensitive keywords matched against operation name, title, description, path, and tags."),
+                    "scope", Json.map("type", "string", "description", "Exact context from the topic index, e.g. tenant or global."),
                     "tag", Json.map("type", "string", "description", "Filter by API tag name (case-insensitive substring or exact match)."),
                     "method", Json.map("type", "string", "enum", List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"), "description", "Filter by HTTP method."),
                     "path", Json.map("type", "string", "description", "Filter by API path substring (case-insensitive)."),
@@ -48,7 +49,7 @@ final class McpDiscovery {
     private static final List<Object> TOOL_DEFINITIONS = List.of(
             Json.map("name", SEARCH_TOOL,
                     "title", "Search API operations",
-                    "description", "Search available API operations by keyword, tag, HTTP method, or path. Call with no filters to list available API tags and operation counts. Use describe_operation before calling an unfamiliar operation.",
+                    "description", "Search operations by keyword, scope, tag, HTTP method or path. Call without filters to browse topics. Use describe_operation before calling an unfamiliar operation.",
                     "inputSchema", SEARCH_SCHEMA,
                     "annotations", Json.map("readOnlyHint", true, "destructiveHint", false, "idempotentHint", true, "openWorldHint", false)),
             Json.map("name", DESCRIBE_TOOL,
@@ -69,12 +70,16 @@ final class McpDiscovery {
     private final Map<String, CompiledTool> tools;
     private final List<Entry> index;
     private final List<Map<String, Object>> tagSummary;
+    private final Map<String, List<String>> topics;
+    private final Map<String, String> tagDescriptions = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
     McpDiscovery(Map<String, CompiledTool> tools, Object rawCatalogTags) {
         this.tools = tools;
         var entries = new ArrayList<Entry>(tools.size());
+        var groups = new TopicIndex();
         var tagCounts = new TreeMap<String, Integer>(String.CASE_INSENSITIVE_ORDER);
         for (var tool : tools.values()) {
+            groups.add(tool.scopes, tool.tags);
             entries.add(new Entry(
                     tool,
                     tool.name.toLowerCase(Locale.ROOT),
@@ -86,7 +91,7 @@ final class McpDiscovery {
         }
         this.index = List.copyOf(entries);
 
-        var tagDescriptions = new TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER);
+        this.topics = groups.grouped();
         if (rawCatalogTags instanceof List<?> list) {
             for (var item : list) {
                 if (!(item instanceof Map<?, ?>)) continue;
@@ -114,13 +119,18 @@ final class McpDiscovery {
     Map<String, Object> search(Map<String, Object> arguments) {
         SchemaCheck.validate(arguments, SEARCH_SCHEMA);
         var query = stringArg(arguments, "query");
+        var scope = stringArg(arguments, "scope");
         var tag = stringArg(arguments, "tag");
         var method = stringArg(arguments, "method");
         var path = stringArg(arguments, "path");
         int limit = intArg(arguments, "limit", DEFAULT_LIMIT);
         int offset = intArg(arguments, "offset", 0);
 
-        if (query.isEmpty() && tag.isEmpty() && method.isEmpty() && path.isEmpty()) {
+        if (query.isEmpty() && tag.isEmpty() && method.isEmpty() && path.isEmpty() && scope.isEmpty()) {
+            if (!topics.containsKey("all")) {
+                return Json.map("totalOperations", index.size(), "topics", topics,
+                        "hint", "Pass scope and tag to narrow results. Global operations still require applicable permissions.");
+            }
             return Json.map(
                     "totalOperations", index.size(),
                     "tags", tagSummary,
@@ -135,6 +145,7 @@ final class McpDiscovery {
         record Scored(CompiledTool tool, int score) {}
         var matches = new ArrayList<Scored>();
         for (var entry : index) {
+            if (!scope.isEmpty() && !scope.equals("all") && !entry.tool.scopes.contains(scope)) continue;
             if (!method.isEmpty() && !entry.tool.method.equals(method)) continue;
             if (!pathLower.isEmpty() && !entry.pathLower.contains(pathLower)) continue;
             if (!tagLower.isEmpty() && entry.tool.tags.stream().noneMatch(t -> t.toLowerCase(Locale.ROOT).contains(tagLower))) continue;
@@ -158,16 +169,19 @@ final class McpDiscovery {
         matches.sort(Comparator.<Scored>comparingInt(Scored::score).reversed().thenComparing(s -> s.tool.name));
 
         var page = new ArrayList<Map<String, Object>>();
-        int end = Math.min(matches.size(), offset + limit);
+        int end = (int) Math.min(matches.size(), (long) offset + limit);
         for (int i = offset; i < end; i++) {
             var tool = matches.get(i).tool;
             var item = Json.map("operation", tool.name, "method", tool.method, "path", tool.path);
             if (!tool.title.isEmpty()) item.put("title", tool.title);
             if (!tool.tags.isEmpty()) item.put("tags", tool.tags);
+            if (!tool.scopes.isEmpty()) item.put("scopes", tool.scopes);
             if (tool.guidance.containsKey("effects")) item.put("effects", tool.guidance.get("effects"));
             page.add(item);
         }
-        return Json.map("totalMatches", matches.size(), "offset", offset, "limit", limit, "operations", page);
+        var result = Json.map("totalMatches", matches.size(), "offset", offset, "limit", limit, "operations", page);
+        if (!matches.isEmpty() && tagDescriptions.containsKey(tag)) result.put("topicDescription", tagDescriptions.get(tag));
+        return result;
     }
 
     Map<String, Object> describe(Map<String, Object> arguments) {
@@ -196,6 +210,7 @@ final class McpDiscovery {
             if (tool.definition.containsKey("annotations")) item.put("annotations", tool.definition.get("annotations"));
             item.put("inputSchema", tool.definition.get("inputSchema"));
             if (tool.definition.containsKey("outputSchema")) item.put("outputSchema", tool.definition.get("outputSchema"));
+            if (!tool.scopes.isEmpty()) item.put("scopes", tool.scopes);
             if (!tool.guidance.isEmpty()) item.put("guidance", tool.guidance);
             described.add(item);
         }
