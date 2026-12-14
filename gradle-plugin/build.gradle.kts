@@ -67,6 +67,7 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.test {
     useJUnitPlatform()
     dependsOn(prepareTestRepo)
+    inputs.dir(testRepoDir).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("riss.testRepo", testRepoDir.get().asFile.absolutePath)
     systemProperty("riss.version", rissVersion)
     systemProperty("riss.springVersion", libs.versions.spring.asProvider().get())

@@ -26,7 +26,7 @@ internal data class ScannedOperation(
     val file: KSFile?,
     val authorized: Boolean = false,
     val scopes: List<String> = function.annotation(Names.AGENT_OPERATION)?.strings("scopes").orEmpty(),
-    val guidance: Map<String, Any> = agentGuidance(function),
+    val guidance: Map<String, Any>,
 )
 
 internal class ControllerScanner(
@@ -69,6 +69,7 @@ internal class ControllerScanner(
                             function = function,
                             file = function.containingFile ?: controller.containingFile,
                             authorized = authorized,
+                            guidance = agentGuidance(function, diagnostics),
                         )
                     }
                 }
@@ -120,7 +121,17 @@ internal class ControllerScanner(
         }
         requestBody(function, mapping, method, location)?.let(builder::requestBody)
         responses(controller, function, mapping, location).forEach { (code, response) -> builder.response(code, response) }
-        return builder.build()
+        val operation = builder.build()
+        // Each wire name has one schema per input location on the card.
+        val seen = mutableSetOf<Pair<String, String>>()
+        for (input in operation.parameters()) {
+            val kind = input.locatedIn()
+            val name = if (kind == "header") input.name().lowercase() else input.name()
+            if (!seen.add(kind to name)) {
+                diagnostics.error("RISS-PARAM", location, "duplicate $kind input '$name'", function)
+            }
+        }
+        return operation
     }
 
     private fun requestBody(

@@ -1,9 +1,12 @@
 package no.beint.riss.example;
 
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SpecificationVersion;
 import no.beint.riss.example.generated.ExampleSpec;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,6 +16,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExampleSpecTest {
     private static JsonNode spec() {
         return new JsonMapper().readTree(new ExampleSpec().agentsJson());
+    }
+
+    @Test
+    void generatedCatalogMatchesPublishedSchema() throws Exception {
+        var registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12);
+        try (var input = getClass().getResourceAsStream("/agentsapi.schema.json")) {
+            var schema = registry.getSchema(new JsonMapper().readTree(input));
+            var catalog = spec();
+            var errors = schema.validate(catalog);
+            assertTrue(errors.isEmpty(), errors::toString);
+            ((ObjectNode) catalog.get("operations").iterator().next()).remove("method");
+            assertFalse(schema.validate(catalog).isEmpty());
+        }
     }
 
     @Test
