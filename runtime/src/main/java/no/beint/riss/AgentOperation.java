@@ -20,6 +20,7 @@ public @interface AgentOperation {
     @Retention(RetentionPolicy.SOURCE)
     @Target({})
     @interface Outcome {
+        /** A bare HTTP status must match a declared response. Other conditions are free text. */
         String condition();
         String action();
     }
