@@ -2,7 +2,7 @@
 
 Riss compiles Spring MVC handlers and DTOs into AgentsAPI catalogs and request validators. Contract errors fail the build. The [MCP module](mcp/README.md) turns a catalog into tools that call the same HTTP endpoints.
 
-See the [AgentsAPI 1 specification](AgentsAPI.md) for the HTTP format and design rationale. An agent can find a task, read one operation and fetch just the schemas it needs. Operation cards describe preconditions, effects, retries and outcomes. The application owns authentication and authorization.
+See the [AgentsAPI guide](AgentsAPI.md) and [JSON Schema](agentsapi.schema.json). An agent can find a task, read one operation and fetch just the schemas it needs. The application owns authentication and authorization.
 
 Requires JDK 27. The MVC adapter targets Spring Framework 7 and Spring Boot 4.
 
@@ -11,7 +11,7 @@ Requires JDK 27. The MVC adapter targets Spring Framework 7 and Spring Boot 4.
 ```kotlin
 plugins {
     kotlin("jvm")
-    id("no.beint.riss") version "0.11.1"
+    id("no.beint.riss") version "0.11.2"
 }
 ```
 
@@ -41,8 +41,8 @@ Load `SpecSets.required("public").agentsJson()` and pass the bytes to `AgentsApi
 
 ## Lint
 
-Naming and shape rules run on the assembled document in the same compiler pass. A violation fails the build, so
-an API convention holds without review. Every rule is off until configured:
+Compilation rejects duplicate inputs within a binding location, unknown or duplicate security schemes and incomplete guidance outcomes.
+Naming and shape conventions are opt-in. For example, configure the compiler with
 
 ```kotlin
 riss {

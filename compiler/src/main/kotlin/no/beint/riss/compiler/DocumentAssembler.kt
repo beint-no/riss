@@ -88,8 +88,14 @@ internal class DocumentAssembler(
         paths.forEach(builder::path)
         tags.values.forEach(builder::tag)
         schemas.components().forEach(builder::schema)
-        securitySchemes(declared).forEach { (name, scheme) -> builder.securityScheme(name, scheme) }
-        securityRequirements(documentAnnotation).forEach(builder::security)
+        val schemes = securitySchemes(declared)
+        schemes.forEach(builder::securityScheme)
+        for (requirement in securityRequirements(documentAnnotation)) {
+            if (requirement.name() !in schemes) {
+                diagnostics.error("RISS-AUTH", "unknown security scheme '${requirement.name()}'", declared)
+            }
+            builder.security(requirement)
+        }
         servers(declared).forEach(builder::server)
         val files = (operations.mapNotNull { it.file } + listOfNotNull(declared?.containingFile)).distinct()
         val globals = SharedFields(
@@ -222,7 +228,12 @@ internal class DocumentAssembler(
     private fun securitySchemes(declared: KSClassDeclaration?): Map<String, SecurityScheme> {
         val schemes = linkedMapOf<String, SecurityScheme>()
         declared?.annotationsNamed(Names.RISS_SECURITY_SCHEME)?.forEach { annotation ->
-            val name = annotation.string("name") ?: return@forEach
+            val name = annotation.string("name")
+            if (name == null || name in schemes) {
+                val message = if (name == null) "blank security scheme name" else "duplicate security scheme '$name'"
+                diagnostics.error("RISS-AUTH", message, declared)
+                return@forEach
+            }
             val header = annotation.string("headerName")
             schemes[name] = if (header != null) {
                 SecurityScheme("apiKey", annotation.string("description"), null, null, header, "header")

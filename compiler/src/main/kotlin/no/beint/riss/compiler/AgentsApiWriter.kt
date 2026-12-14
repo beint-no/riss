@@ -3,15 +3,21 @@ package no.beint.riss.compiler
 import com.google.devtools.ksp.symbol.KSFunctionDeclaration
 import no.beint.riss.model.ApiDocument
 
-internal fun agentGuidance(function: KSFunctionDeclaration): Map<String, Any> {
+internal fun agentGuidance(function: KSFunctionDeclaration, diagnostics: Diagnostics): Map<String, Any> {
     val annotation = function.annotation(Names.AGENT_OPERATION) ?: return emptyMap()
     return buildMap {
         for (field in listOf("keywords", "preconditions", "effects")) {
             annotation.strings(field).takeIf { it.isNotEmpty() }?.let { put(field, it) }
         }
         annotation.string("retry")?.let { put("retry", it) }
-        val outcomes = annotation.annotations("outcomes").map {
-            mapOf("condition" to it.string("condition"), "action" to it.string("action"))
+        val outcomes = annotation.annotations("outcomes").mapNotNull {
+            val condition = it.string("condition")
+            val action = it.string("action")
+            if (condition == null || action == null) {
+                diagnostics.error("RISS-GUIDANCE", function.qualified(), "outcome needs a non-blank condition and action", function)
+                return@mapNotNull null
+            }
+            mapOf("condition" to condition, "action" to action)
         }
         if (outcomes.isNotEmpty()) put("outcomes", outcomes)
     }

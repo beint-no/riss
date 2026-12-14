@@ -17,6 +17,7 @@ dependencies {
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
+    testImplementation(libs.json.schema)
     testImplementation(libs.spring.boot.starter.webmvc.test)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
@@ -28,6 +29,10 @@ ksp {
     arg("riss.scanPackages", "no.beint.riss.example")
     arg("riss.paths", "/api/**")
     arg("riss.strict", "true")
+}
+
+tasks.processTestResources {
+    from(rootProject.file("agentsapi.schema.json"))
 }
 
 tasks.test {

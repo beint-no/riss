@@ -294,6 +294,42 @@ class RissPluginIntegrationTest {
     }
 
     @Test
+    void rejectsLossyCatalogInputsWithoutOptInLint() throws IOException {
+        writeSettings("invalid-contract");
+        writeFile("build.gradle.kts", """
+                plugins {
+                    kotlin("jvm")
+                    id("no.beint.riss")
+                }
+                kotlin { jvmToolchain(27) }
+                """);
+        writeFile("src/main/kotlin/no/example/Broken.kt", """
+                package no.example
+                import no.beint.riss.*
+                import org.springframework.web.bind.annotation.*
+
+                @RissDocument(title = "Example", scanPackages = ["no.example"], security = ["missing"])
+                @RissSecurityScheme(name = "token")
+                @RissSecurityScheme(name = "token", headerName = "X-Token")
+                class Docs
+
+                @RestController
+                class Broken {
+                    @GetMapping("/status")
+                    @AgentOperation(outcomes = [AgentOperation.Outcome(condition = "200", action = " ")])
+                    fun status(@RequestParam("q") first: Int, @RequestParam("q") second: String,
+                               @RequestHeader("X-ID") id: Int, @RequestHeader("x-id") other: String) = "ok"
+                }
+                """);
+        var output = runner("kspKotlin").buildAndFail().getOutput();
+        assertTrue(output.contains("unknown security scheme 'missing'"), output);
+        assertTrue(output.contains("duplicate security scheme 'token'"), output);
+        assertTrue(output.contains("duplicate query input 'q'"), output);
+        assertTrue(output.contains("duplicate header input 'x-id'"), output);
+        assertTrue(output.contains("outcome needs a non-blank condition and action"), output);
+    }
+
+    @Test
     void writesOnlyTheAgentsApiCatalog() throws IOException {
         writeSettings("agents-test");
         writeFile("build.gradle.kts", """
