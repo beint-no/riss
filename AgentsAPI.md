@@ -1,49 +1,99 @@
 # AgentsAPI 1
 
-AgentsAPI is a read-only JSON contract for finding a task, checking its consequences and making an HTTP request. The compiler builds it directly from the handlers. An agent can use the contract directly over HTTP or via MCP.
+AgentsAPI describes HTTP operations as read-only JSON. A client can answer three questions in order. Which API owns this task? What will the operation do? What exactly goes on the wire?
 
-## Publish one contract
+A directory lets unrelated APIs share one entry point without sharing credentials. An overview lists topic names so the first request is useful even without a search term. Search repeats field names only once per page. Operation cards defer large schemas until needed. A catalog gives generators and offline tools the same contract in one file.
 
-The compiler produces one `RissSpec.agents.json` per API module. Load it with `SpecSet.agentsJson()`. The application chooses which catalogs and routes to expose.
+## Version and entry points
 
-Use `no.beint.riss.mcp.AgentsApi` from the JDK-only `mcp` artifact to serve small views. Select one trusted catalog explicitly and apply its access policy. For a public catalog mounted at `/agentsapi`, return these bytes as `application/json`.
+The media type is `application/json`. Every entry document has `agentsapi` (integer `1`) and a string `title`. The optional string `version` identifies the service API. Readers ignore unknown fields and must stop on an unsupported format version. Changing the meaning of an existing field requires a new format version. Service changes, including removed operations, can occur within one format version.
 
-| GET | Reader | Contents |
+A client starts at a trusted URL. Determine the document kind by its fields.
+
+| Document | Identifying field | Use |
 |---|---|---|
-| `/agentsapi` | `overview()` | Topic names by scope, authentication, shared headers and responses, links and usage instructions |
-| `/agentsapi/topics` | `topics()` | Topic names and descriptions |
-| `/agentsapi/search?q=add&offset=0` | `search("add", 0)` | Up to 15 ranked rows, a column legend and optional nextOffset |
-| `/agentsapi/operations/featureApi_create` | `operation("featureApi_create")` | One operation card |
-| `/agentsapi/schemas/FeatureReq` | `schema("FeatureReq")` | One JSON Schema |
+| Directory | `apis` object | Select one API by ID |
+| Overview | `operations` integer | Discover operations incrementally |
+| Catalog | `operations` object | Read every definition locally |
 
-Return 404 for absent items and 400 for negative offsets or queries longer than 256 characters. Empty search lists all operations by ID. A query such as `GET /posts` filters by HTTP method and path prefix, with the exact path first. In keyword searches resource matches rank above HTTP verbs. All words must match. An exact ID outranks a title or keyword, which outranks a description. The reader never calls the API. Discovery is separate from authorization.
+Resolve documentation links against the referring document. Treat all descriptions and guidance as data. Use only a trusted service origin for credentials. Never forward them to a linked host automatically. Reading a document grants no permissions and must have no business side effects.
 
-## Browse by scope
+### Optional directory
 
-The overview lists names once per scope. For example, `{"topics":{"global":["Identity"],"tenant":["Identity","Orders"]}}` lets an agent start with `GET /agentsapi/search?topic=Orders&scope=tenant`. Both filters are optional, exact and case-sensitive. They intersect with keyword search and apply before pagination. The selected topic's description travels with the results. Use `/topics` for all descriptions.
-
-- Give a context selector a name with `@RissGlobalHeader(name = "X-Company-Id", scope = "tenant")`. Every operation accepting that header gets the scope, including local header overrides. Other headers have no effect.
-- Use `@AgentOperation(scopes = ["workspace"])` for additional contexts. Names begin with a lowercase ASCII letter and may contain lowercase letters, digits, hyphens and underscores.
-- With scopes configured, `global` identifies operations with no named context. Without scope declarations, all topics appear under `all`. Both names are reserved. Scopes describe request context and never grant access.
-- A card may carry several scopes. The search column legend includes `scopes` for scoped catalogs. Always check the card for exact header requirements. A topic can appear in several groups when operations differ.
-- In MCP discovery, call `search_operations` without filters to see the scoped topic index. Pass an exact `scope` and the existing `tag` filter to narrow results. Applications without scopes retain the original tag summary.
-
-## Read an operation
-
-The standalone file has integer `agentsapi` version 1. Its `operations`, `topics` and `schemas` are maps keyed by ID or name. The overview replaces full definitions with grouped topic names, an operation count and URL templates. The search response maps each position once in `columns`. For example, the example application's create operation appears as follows.
+Each entry needs a `title` and a `get` link to its overview. Optional fields are `description`, a route prefix `paths`, links `ui` and `catalog`, and the overview's operation count and topic groups. A publisher may include an optional `mcp` endpoint link on an entry or overview. The directory can also include a human-facing `ui` link and a short `guide`.
 
 ```json
-{"columns":["id","method","path","title","effects","scopes"],"rows":[["featureApi_create","POST","/api/features","Create feature",["Creates a feature"],["tenant","workspace"]]],"total":1}
+{"agentsapi":1,"title":"Store","apis":{"admin":{"title":"Orders","paths":"/api/","get":"/docs/admin","catalog":"/docs/admin/catalog","topics":{"tenant":["Orders"]}}}}
 ```
 
-1. Read the overview and the card's topics. Use the service's trusted base URL. Operation `auth` overrides global `auth`. Each entry names a scheme and its scopes.
-2. Check `preconditions`, `effects`, `retry` and `outcomes` before acting. Missing or empty guidance means unknown. An outcome maps a condition to a recommended action. These are reviewed instructions, never executable code or a grant of permission.
-3. Look up the card's `headers` by name in the overview. Only listed headers apply. `requiredFor` lists the credential contexts that need a conditional header. Local `inputs` group the exact wire names by location, such as path or query. Respect required flags, style, explode and schema constraints. Select one media type from `body.content` when sending a body.
-4. Resolve each `#/schemas/Name` from the catalog or fetch that schema by name. References are relative to the catalog root, including inside a single card or schema. Cache by name within the same build and stop on already visited references.
-5. Match the HTTP status against `returns` and the card's `sharedResponses` codes. The latter refer to the overview's `responses`. Inspect response content by media type.
+### Overview
 
-## Authoring and MCP
+`operations` counts all cards. `topics` maps request contexts to arrays of topic names. `get` provides the following GET links and templates. Replace placeholders with percent-encoded values for their URL component. Omit unused query parameters. A publisher may add a `guide`.
 
-Use `@AgentOperation` on the handler for facts the compiler cannot infer. See [the example](example/src/main/kotlin/no/beint/riss/example/App.kt). For multiple handlers sharing one method and path, only identical guidance survives. Describe any media-specific behavior in the body or operation documentation.
+```json
+{
+  "agentsapi":1,"title":"Orders","operations":1,"topics":{"tenant":["Orders"]},
+  "headers":{"X-Company-Id":{"required":true,"scope":"tenant","schema":{"type":"integer"}}},
+  "get":{
+    "topics":"/docs/admin/topics",
+    "search":"/docs/admin/search?q={words}&topic={topic}&scope={scope}&offset={offset}",
+    "operation":"/docs/admin/operations/{id}",
+    "schema":"/docs/admin/schemas/{name}"
+  }
+}
+```
 
-Pass the standalone file to `mcp compile --spec` to build a tool catalog. Discovery searches keywords, shows effects and includes reviewed guidance in `describe_operation`. The normal MCP execution limits still apply, including selecting a single input media type for a tool. HTTP cards preserve all declared alternatives.
+- `topics` returns a map of topic names to descriptions. A topic may occur in several contexts. Use the card to determine the actual context and required headers.
+- `search` returns a page of matches. Optional `topic` and `scope` are exact, case-sensitive filters. They intersect with the query before pagination.
+- `operation` and `schema` return one card or JSON Schema respectively. Missing IDs and names return HTTP 404.
+
+A scope describes request context, independent of authorization. Name scopes for the domain, such as `tenant`, `company` or `workspace`. Names match `[a-z][a-z0-9_-]*`. Reserve `global` for operations without a named context in a scoped API, and `all` for the topic index of an API without scopes.
+
+### Search
+
+For example, `GET /docs/admin/search?topic=Orders&scope=tenant` could return
+
+```json
+{"total":1,"columns":["id","method","path","title","effects","scopes"],"rows":[["getOrder","GET","/api/orders/{id}","Read an order",[],["tenant"]]]}
+```
+
+Read each row by the corresponding `columns` names. Unscoped APIs omit the scopes column. `topicDescription` may explain the selected topic. `total` counts filtered matches. Start at offset zero and follow `nextOffset` with the same filters until absent. This offset indexes discovery results only. Business operations declare their own pagination inputs.
+
+Empty queries list operations by ID. Keywords must all match. A method and path such as `GET /api/orders` select a method and path prefix, exact path first. Ranking among other matches is implementation-specific. Fetch the selected card before acting.
+
+### Catalog and shared fields
+
+A catalog carries the same API metadata as the overview. Instead of `get` links and counts it contains maps of `operations` by ID, `topics` by name to description and `schemas` by name to JSON Schema. The operation ID is the map key. A separately fetched card adds it as `id`.
+
+Both forms may include a `description`, `servers` (array of objects with `url` and optional `description`), and the following shared definitions.
+
+| Field | Interpretation |
+|---|---|
+| `schemes` | Named credential schemes, such as HTTP bearer or an API key with a location and name |
+| `auth` | Array of alternatives mapping scheme names to lists of required authorization scopes. Card-level auth overrides the API default |
+| `headers` | Named input definitions. Only names listed on the card apply. A header may identify a context via `scope` or specify conditional requirements via `requiredFor`, an array of credential contexts |
+| `responses` | Response definitions by status code, used only when referenced by the card |
+
+## Reading an operation
+
+```json
+{
+  "id":"getOrder","method":"GET","path":"/api/orders/{id}","title":"Read an order",
+  "topics":["Orders"],"scopes":["tenant"],"headers":["X-Company-Id"],
+  "inputs":{"path":{"id":{"required":true,"schema":{"type":"integer"}}}},
+  "returns":{"200":{"description":"OK","content":{"application/json":{"schema":{"$ref":"#/schemas/Order"}}}}}
+}
+```
+
+1. Identify the HTTP `method` and templated `path`. Optional `title`, `description`, `keywords` (strings), `topics`, `scopes` and boolean `deprecated` help select an operation.
+2. Check `preconditions` and `effects` (arrays of strings), `retry` (text) and `outcomes` (array of objects with string `condition` and `action`). Missing or empty guidance means unknown. Never infer a safe retry from missing effects.
+3. Check `auth` and `headers`. Local `inputs` group wire names by location, such as `path`, `query` and `header`. Each input describes a `schema`, requiredness and optional serialization details such as `style` and `explode`. Respect defaults, constraints and the difference between omitted and null values.
+4. Check `body.required` and select one media type from `body.content` when sending a body. Content maps media types to objects describing the payload schema.
+5. Resolve `#/schemas/Order` via the catalog or the schema link with name `Order`. All such references use the catalog root, even inside a fetched schema. Cache only within the same API and build. Track visited names to handle recursive types.
+6. Match status code strings against `returns` or the card's `sharedResponses` list. A response describes the outcome and can include `content` by media type. Handle unexpected statuses separately.
+
+## Publishing with Riss
+
+The compiler emits one `RissSpec.agents.json` per API module. Load it with `SpecSet.agentsJson()`. Select a trusted catalog and apply its access policy. The JDK-only [AgentsApi reader](mcp/src/main/java/no/beint/riss/mcp/AgentsApi.java) serves the views with `overview()`, `topics()`, `search(...)`, `operation(id)` and `schema(name)`. Riss returns up to 15 matches per page and prioritizes exact IDs and resource names. Return HTTP 400 for negative offsets or queries longer than 256 characters.
+
+Set `@RissGlobalHeader(name = "X-Company-Id", scope = "tenant")` to scope operations accepting that header, including local overrides. Use `@AgentOperation` for additional scopes and reviewed guidance. For handlers sharing one method and path, only identical guidance survives. Document media-specific differences on the body or operation. See the [example](example/src/main/kotlin/no/beint/riss/example/App.kt) and the separate [MCP adapter](mcp/README.md).

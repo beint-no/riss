@@ -1,8 +1,8 @@
 # Riss
 
-Riss compiles Spring MVC handlers and DTOs into [AgentsAPI](AgentsAPI.md) catalogs and request validators. Contract errors fail the build. The [MCP module](mcp/README.md) turns a catalog into tools that call the same HTTP endpoints.
+Riss compiles Spring MVC handlers and DTOs into AgentsAPI catalogs and request validators. Contract errors fail the build. The [MCP module](mcp/README.md) turns a catalog into tools that call the same HTTP endpoints.
 
-An agent can find a task, read one operation and fetch just the schemas it needs. Operation cards describe preconditions, effects, retries and outcomes. The application owns authentication and authorization.
+See the [AgentsAPI 1 specification](AgentsAPI.md) for the HTTP format and design rationale. An agent can find a task, read one operation and fetch just the schemas it needs. Operation cards describe preconditions, effects, retries and outcomes. The application owns authentication and authorization.
 
 Requires JDK 27. The MVC adapter targets Spring Framework 7 and Spring Boot 4.
 
