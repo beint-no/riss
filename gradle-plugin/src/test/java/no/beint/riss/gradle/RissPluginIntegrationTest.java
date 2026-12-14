@@ -323,6 +323,17 @@ class RissPluginIntegrationTest {
                     ])
                     fun status(@RequestParam("q") first: Int, @RequestParam("q") second: String,
                                @RequestHeader("X-ID") id: Int, @RequestHeader("x-id") other: String) = "ok"
+
+                    @PutMapping("/status")
+                    fun status(@RequestBody value: String) = value
+
+                    @PostMapping("/a")
+                    @no.beint.riss.doc.Operation(operationId = "sharedOp")
+                    fun first() = "a"
+
+                    @PostMapping("/b")
+                    @no.beint.riss.doc.Operation(operationId = "sharedOp")
+                    fun second() = "b"
                 }
                 """);
         var output = runner("kspKotlin").buildAndFail().getOutput();
@@ -332,6 +343,9 @@ class RissPluginIntegrationTest {
         assertTrue(output.contains("duplicate header input 'x-id'"), output);
         assertTrue(output.contains("outcome references undeclared HTTP status 404"), output);
         assertTrue(output.contains("outcome needs a non-blank condition and action"), output);
+        assertTrue(output.contains("RISS-OPID"), output);
+        assertTrue(output.contains("duplicate operationId 'broken_status'"), output);
+        assertTrue(output.contains("duplicate operationId 'sharedOp'"), output);
     }
 
     @Test
@@ -367,6 +381,12 @@ class RissPluginIntegrationTest {
                     ])
                     @GetMapping("/status")
                     fun status(): String = "ok"
+
+                    @org.springframework.web.bind.annotation.PostMapping("/upload", consumes = ["application/json"])
+                    fun upload(@org.springframework.web.bind.annotation.RequestBody body: String): String = body
+
+                    @org.springframework.web.bind.annotation.PostMapping("/upload", consumes = ["text/plain"])
+                    fun upload(@org.springframework.web.bind.annotation.RequestParam("count") count: Int): String = count.toString()
                 }
                 """;
         var file = "src/main/kotlin/no/example/Api.kt";
