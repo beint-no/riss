@@ -38,7 +38,6 @@ internal class ControllerScanner(
     private val authorizationAnnotations: Set<String> = emptySet(),
 ) {
     fun scan(functions: Sequence<KSFunctionDeclaration>): List<ScannedOperation> {
-        val usedIds = mutableSetOf<String>()
         val operations = mutableListOf<ScannedOperation>()
         val controllerAuthorizedCache = java.util.IdentityHashMap<KSClassDeclaration, Boolean>()
         functions.forEach { function ->
@@ -60,7 +59,7 @@ internal class ControllerScanner(
                     val pattern = PathPatterns.combine(prefix, path)
                     if (!PathPatterns.included(pattern, includePaths, excludePaths)) return@forEach
                     mapping.methods.forEach { method ->
-                        val operation = operation(controller, function, mapping, method, pattern, usedIds)
+                        val operation = operation(controller, function, mapping, method, pattern)
                         operations += ScannedOperation(
                             method = method,
                             path = pattern,
@@ -75,7 +74,7 @@ internal class ControllerScanner(
                 }
             }
         }
-        return mergeDuplicates(operations)
+        return validateUniqueOperationIds(mergeDuplicates(operations))
     }
 
     private fun operation(
@@ -84,11 +83,10 @@ internal class ControllerScanner(
         mapping: Mapping,
         method: String,
         path: String,
-        usedIds: MutableSet<String>,
     ): Operation {
         val doc = function.annotation(Names.DOC_OPERATION)
         val location = "${controller.qualified()}.${function.simpleName.asString()}"
-        val id = operationId(controller, function, doc?.string("operationId"), usedIds)
+        val id = operationId(controller, function, doc?.string("operationId"))
         val builder = Operation.builder(id)
             .summary(doc?.string("summary") ?: humanize(function.simpleName.asString()))
             .description(doc?.string("description"))
@@ -460,16 +458,26 @@ internal class ControllerScanner(
         controller: KSClassDeclaration,
         function: KSFunctionDeclaration,
         explicit: String?,
-        used: MutableSet<String>,
-    ): String {
+    ): String =
         // Always controller-qualified: a bare method name would move to another operation when a controller is added.
-        val base = explicit
+        explicit
             ?: (controller.simpleName.asString().replaceFirstChar(Char::lowercaseChar) + "_" + function.simpleName.asString())
-        var candidate = base
-        var index = 2
-        while (candidate in used) candidate = "${base}_${index++}"
-        used += candidate
-        return candidate
+
+    private fun validateUniqueOperationIds(operations: List<ScannedOperation>): List<ScannedOperation> {
+        val seenIds = mutableMapOf<String, ScannedOperation>()
+        operations.forEach { current ->
+            val id = current.operation.operationId()
+            val first = seenIds.putIfAbsent(id, current)
+            if (first != null) {
+                diagnostics.error(
+                    "RISS-OPID",
+                    current.function.qualified(),
+                    "duplicate operationId '$id' (also used by ${first.method} ${first.path}); rename the handler or set @Operation(operationId = ...)",
+                    current.function,
+                )
+            }
+        }
+        return operations
     }
 
     private fun mergeDuplicates(operations: List<ScannedOperation>): List<ScannedOperation> {

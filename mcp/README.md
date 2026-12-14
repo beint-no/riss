@@ -12,11 +12,11 @@ The module also exposes the read-only AgentsApi catalog reader. Applications cho
 
 ## Build and compile
 
-MCP is available as `no.beint.riss:mcp:0.11.3`.
+MCP is available as `no.beint.riss:mcp:0.11.4`.
 
 ```sh
 ./gradlew :mcp:build
-java -jar mcp/build/libs/mcp-0.11.3.jar compile \
+java -jar mcp/build/libs/mcp-0.11.4.jar compile \
   --spec /path/to/RissSpec.agents.json \
   --out /path/to/build/mcp/catalog.json
 ```
