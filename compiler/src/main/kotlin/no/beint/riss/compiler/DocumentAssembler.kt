@@ -25,6 +25,8 @@ internal data class AssembledDocument(
     val globals: SharedFields,
 )
 
+private val httpStatus = Regex("[1-5][0-9]{2}")
+
 internal class DocumentAssembler(
     private val enumReader: EnumReader,
     private val schemas: SchemaFactory,
@@ -138,6 +140,17 @@ internal class DocumentAssembler(
             responses.putIfAbsent(code, response)
         }
         scanned.operation = operation.withResponses(responses)
+
+        // Only check guidance retained after merging handlers, against the final response set.
+        val outcomes = scanned.guidance["outcomes"] as? List<*> ?: return
+        for (outcome in outcomes) {
+            val code = (outcome as? Map<*, *>)?.get("condition") as? String ?: continue
+            if (code.matches(httpStatus) && code !in responses &&
+                code.first() + "XX" !in responses && "default" !in responses
+            ) {
+                diagnostics.error("RISS-GUIDANCE", scanned.function.qualified(), "outcome references undeclared HTTP status $code", scanned.function)
+            }
+        }
     }
 
     private fun servers(declared: KSClassDeclaration?): List<Server> =

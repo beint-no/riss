@@ -309,6 +309,7 @@ class RissPluginIntegrationTest {
                 import org.springframework.web.bind.annotation.*
 
                 @RissDocument(title = "Example", scanPackages = ["no.example"], security = ["missing"])
+                @RissDefaultResponse(code = "404", description = "Missing", pathVariablesOnly = true)
                 @RissSecurityScheme(name = "token")
                 @RissSecurityScheme(name = "token", headerName = "X-Token")
                 class Docs
@@ -316,7 +317,10 @@ class RissPluginIntegrationTest {
                 @RestController
                 class Broken {
                     @GetMapping("/status")
-                    @AgentOperation(outcomes = [AgentOperation.Outcome(condition = "200", action = " ")])
+                    @AgentOperation(outcomes = [
+                        AgentOperation.Outcome(condition = "200", action = " "),
+                        AgentOperation.Outcome(condition = "404", action = "Check ID"),
+                    ])
                     fun status(@RequestParam("q") first: Int, @RequestParam("q") second: String,
                                @RequestHeader("X-ID") id: Int, @RequestHeader("x-id") other: String) = "ok"
                 }
@@ -326,6 +330,7 @@ class RissPluginIntegrationTest {
         assertTrue(output.contains("duplicate security scheme 'token'"), output);
         assertTrue(output.contains("duplicate query input 'q'"), output);
         assertTrue(output.contains("duplicate header input 'x-id'"), output);
+        assertTrue(output.contains("outcome references undeclared HTTP status 404"), output);
         assertTrue(output.contains("outcome needs a non-blank condition and action"), output);
     }
 
@@ -342,17 +347,24 @@ class RissPluginIntegrationTest {
                 """);
         var source = """
                 package no.example
-                import no.beint.riss.RissDocument
+                import no.beint.riss.*
                 import no.beint.riss.doc.Operation
                 import org.springframework.web.bind.annotation.GetMapping
                 import org.springframework.web.bind.annotation.RestController
 
                 @RissDocument(title = "Example", scanPackages = ["no.example"])
+                @RissDefaultResponse(code = "401", description = "Unauthorized")
+                @RissDefaultResponse(code = "5XX", description = "Server error")
                 class Docs
 
                 @RestController
                 class StatusApi {
                     @Operation(summary = "Check availability")
+                    @AgentOperation(outcomes = [
+                        AgentOperation.Outcome(condition = "401", action = "Check credentials"),
+                        AgentOperation.Outcome(condition = "503", action = "Retry later"),
+                        AgentOperation.Outcome(condition = "No data", action = "Wait"),
+                    ])
                     @GetMapping("/status")
                     fun status(): String = "ok"
                 }
