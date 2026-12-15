@@ -144,13 +144,29 @@ public final class McpCompiler {
                 "inputSchema", selfContained(input, definitions, prefix));
         var summary = summary(operation, path);
         if (!summary.isBlank()) tool.put("title", summary);
+        var hints = new LinkedHashMap<String, Object>();
+        switch (method) {
+            case "get", "head", "options" -> {
+                hints.put("readOnlyHint", true);
+                hints.put("destructiveHint", false);
+                hints.put("idempotentHint", true);
+            }
+            case "put" -> {
+                hints.put("readOnlyHint", false);
+                hints.put("idempotentHint", true);
+            }
+            case "delete" -> {
+                hints.put("readOnlyHint", false);
+                hints.put("destructiveHint", true);
+            }
+            case "post", "patch" -> hints.put("readOnlyHint", false);
+        }
         if (operation.get("x-mcp-annotations") instanceof Map<?, ?> annotations) {
-            var hints = new LinkedHashMap<String, Object>();
             for (var hint : List.of("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")) {
                 if (annotations.get(hint) instanceof Boolean value) hints.put(hint, value);
             }
-            if (!hints.isEmpty()) tool.put("annotations", hints);
         }
+        if (!hints.isEmpty()) tool.put("annotations", hints);
         var resultSchemas = new ArrayList<Object>();
         boolean allJson = true;
         for (var responseEntry : Json.object(operation.get("responses")).entrySet()) {

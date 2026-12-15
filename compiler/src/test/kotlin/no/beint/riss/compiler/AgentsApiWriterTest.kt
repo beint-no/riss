@@ -102,6 +102,22 @@ class AgentsApiWriterTest {
     }
 
     @Test
+    fun omitsDuplicateDescriptionOnParameterSchema() {
+        val paramSchema = Schema.builder().type("integer").description("Tenant id").build()
+        val header = no.beint.riss.model.Parameter.header("X-Tenant-Id", paramSchema, true)
+            .withDescription("Tenant id")
+        val document = ApiDocument.builder(Info("Dedup", "1", null, null))
+            .path(
+                "/items",
+                PathItem(mapOf("get" to Operation.builder("listItems").response("200", Response.of("OK")).build())),
+            )
+            .build()
+
+        val json = AgentsApiWriter.write(document, SharedFields(parameters = listOf(header)), emptyList()).decodeToString()
+        assertEquals(1, Regex("Tenant id").findAll(json).count())
+    }
+
+    @Test
     fun preservesUnicodeInCatalogTitles() {
         val document = ApiDocument.builder(Info("Blåbær 😀", "1", null, null))
             .path(
