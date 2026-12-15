@@ -308,6 +308,8 @@ public final class McpTest {
         }
         var scopedDiscovery = new McpDiscovery(scopedTools, scopedCatalog.get("tags"));
         equal(scopedDiscovery.search(Map.of()).get("topics"), expected);
+        equal(scopedTools.get("getItem").definition.get("annotations"),
+                Map.of("readOnlyHint", true, "destructiveHint", false, "idempotentHint", true));
         equal(scopedDiscovery.search(Json.map("scope", "company", "tag", "Items")).get("topicDescription"), "Browse");
         equal(scopedDiscovery.search(Json.map("scope", "global")).get("totalMatches"), 1);
         equal(scopedDiscovery.search(Json.map("scope", "global", "query", "vare")).get("totalMatches"), 0);

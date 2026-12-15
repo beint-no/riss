@@ -40,16 +40,25 @@ internal abstract class ContractFields {
         "in" to scheme.`in`(),
     )
 
-    protected fun parameter(parameter: Parameter) = obj(
-        "name" to parameter.name(),
-        "in" to parameter.locatedIn(),
-        "description" to parameter.description(),
-        "required" to parameter.required(),
-        "style" to parameter.style(),
-        "explode" to parameter.explode(),
-        "example" to literal(parameter.example(), parameter.schema().types()),
-        "schema" to schema(parameter.schema()),
-    )
+    protected fun parameter(parameter: Parameter): Map<String, Any> {
+        val paramSchema = parameter.schema().let { s ->
+            if (parameter.description() != null && s.description() == parameter.description()) {
+                s.toBuilder().description(null).build()
+            } else {
+                s
+            }
+        }
+        return obj(
+            "name" to parameter.name(),
+            "in" to parameter.locatedIn(),
+            "description" to parameter.description(),
+            "required" to parameter.required(),
+            "style" to parameter.style(),
+            "explode" to parameter.explode(),
+            "example" to literal(parameter.example(), paramSchema.types()),
+            "schema" to schema(paramSchema),
+        )
+    }
 
     protected fun requestBody(body: RequestBody) = obj(
         "description" to body.description(),
