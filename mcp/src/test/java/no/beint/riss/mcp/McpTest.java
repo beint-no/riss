@@ -264,6 +264,19 @@ public final class McpTest {
         equal(routeRows.stream().map(r -> Json.list(r).getFirst()).toList(), List.of("listPosts", "getPost"));
         equal(Json.list(Json.object(Json.parse(publishing.search("delete /posts", 0))).get("rows")), List.of());
 
+        var hierarchy = new AgentsApi("""
+                {"agentsapi":1,"title":"Shop","version":"1","schemas":{},"topics":{},"operations":{
+                  "collectionCase_list":{"method":"GET","path":"/api/invoices/{id}/collection-case/documents","title":"List collection documents","topics":["Debt collection"]},
+                  "invoice_list":{"method":"GET","path":"/api/invoices","title":"List invoices","topics":["Invoices"]},
+                  "order_create":{"method":"POST","path":"/api/orders","title":"Create order for invoice","topics":["Orders"]}
+                }}
+                """.getBytes(StandardCharsets.UTF_8), "/agentsapi", "/mcp");
+        equal(Json.object(Json.parse(hierarchy.overview())).get("mcp"), "/mcp");
+        check(!Json.object(Json.parse(publishing.overview())).containsKey("mcp"));
+        var invoiceRows = Json.list(Json.object(Json.parse(hierarchy.search("invoice", 0))).get("rows"));
+        equal(invoiceRows.stream().map(r -> Json.list(r).getFirst()).toList(),
+                List.of("invoice_list", "collectionCase_list", "order_create"));
+
         var unsorted = Json.object(Json.parse(bytes));
         var cards = Json.object(unsorted.get("operations"));
         cards.clear();
