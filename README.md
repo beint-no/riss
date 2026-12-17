@@ -11,7 +11,7 @@ Requires JDK 27. The MVC adapter targets Spring Framework 7 and Spring Boot 4.
 ```kotlin
 plugins {
     kotlin("jvm")
-    id("no.beint.riss") version "0.11.4"
+    id("no.beint.riss") version "0.11.6"
 }
 ```
 

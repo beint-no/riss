@@ -166,7 +166,9 @@ final class McpDiscovery {
             if (!tagLower.isEmpty() && entry.tool.tags.stream().anyMatch(t -> t.equalsIgnoreCase(tagLower))) score += 25;
             matches.add(new Scored(entry.tool, score));
         }
-        matches.sort(Comparator.<Scored>comparingInt(Scored::score).reversed().thenComparing(s -> s.tool.name));
+        matches.sort(Comparator.<Scored>comparingInt(Scored::score).reversed()
+                .thenComparingInt(s -> AgentsApi.staticSegments(s.tool.path))
+                .thenComparing(s -> s.tool.name));
 
         var page = new ArrayList<Map<String, Object>>();
         int end = (int) Math.min(matches.size(), (long) offset + limit);

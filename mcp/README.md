@@ -12,11 +12,11 @@ The module also exposes the read-only AgentsApi catalog reader. Applications cho
 
 ## Build and compile
 
-MCP is available as `no.beint.riss:mcp:0.11.4`.
+MCP is available as `no.beint.riss:mcp:0.11.6`.
 
 ```sh
 ./gradlew :mcp:build
-java -jar mcp/build/libs/mcp-0.11.4.jar compile \
+java -jar mcp/build/libs/mcp-0.11.6.jar compile \
   --spec /path/to/RissSpec.agents.json \
   --out /path/to/build/mcp/catalog.json
 ```
@@ -42,10 +42,7 @@ Utin's corresponding input is
 All supported operations are compiled by default. Use `--include name1,name2` for
 an explicit tool set. Unknown names and unsupported explicitly selected operations
 fail compilation. Without an explicit selection, unsupported media types/styles
-are reported to stderr and excluded. `--read-only true` selects GET, HEAD, and
-OPTIONS; review endpoint behavior before treating HTTP method selection as a
-guarantee of no side effects. The compiler does not invent tool safety hints.
-Explicit boolean hints may be supplied in an operation's `x-mcp-annotations` object.
+are reported to stderr and excluded. `--read-only true` selects GET, HEAD, and OPTIONS; review endpoint behavior before treating HTTP method selection as a guarantee of no side effects. Default MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`) are derived from the HTTP method and may be overridden per operation in `x-mcp-annotations`.
 Generic summaries such as `Get` or `List` are qualified with the API path in tool
 titles and descriptions so clients can distinguish their resources. Descriptive
 summaries are preserved.

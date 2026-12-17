@@ -11,8 +11,16 @@ import java.util.Optional;
 
 /** Read-only discovery over one trusted, compiled AgentsAPI catalog. No HTTP or execution privileges. */
 public final class AgentsApi {
-    private record Entry(String id, String method, String path, String primary, String secondary, List<String> topics, List<String> scopes,
-                         List<Object> row) {
+    static int staticSegments(String path) {
+        int count = 0;
+        for (var segment : path.split("/")) {
+            if (!segment.isEmpty() && !(segment.startsWith("{") && segment.endsWith("}"))) count++;
+        }
+        return count;
+    }
+
+    private record Entry(String id, String method, String path, int depth, String resource, String summary, String secondary,
+                         List<String> topics, List<String> scopes, List<Object> row) {
         boolean matches(String topic, String scope) {
             return (scope.isEmpty() || scope.equals("all") || scopes.contains(scope))
                     && (topic.isEmpty() || topics.contains(topic));
@@ -29,7 +37,8 @@ public final class AgentsApi {
             int score = 0;
             for (var token : tokens) {
                 if (id.equalsIgnoreCase(token)) score += 10;
-                else if (primary.contains(token)) score += 3;
+                else if (resource.contains(token)) score += 4;
+                else if (summary.contains(token)) score += 3;
                 else if (secondary.contains(token) || method.equalsIgnoreCase(token)) score++;
                 else return -1;
             }
@@ -47,6 +56,11 @@ public final class AgentsApi {
 
     /** basePath is the mount point of the discovery endpoints, for example /agentsapi. */
     public AgentsApi(byte[] catalog, String basePath) {
+        this(catalog, basePath, null);
+    }
+
+    /** Optional mcpPath advertises an MCP endpoint link on the overview document, for example /mcp. */
+    public AgentsApi(byte[] catalog, String basePath, String mcpPath) {
         var document = Json.object(Json.parse(catalog));
         checkVersion(document);
         var cards = Json.object(document.remove("operations"));
@@ -65,17 +79,18 @@ public final class AgentsApi {
             var names = Json.list(card.getOrDefault("topics", List.of())).stream().map(Json::string).toList();
             var scopes = Json.list(card.getOrDefault("scopes", List.of())).stream().map(Json::string).toList();
             groups.add(scopes, names);
-            var primary = String.join(" ", id, path, title.toString(),
-                    String.join(" ", names), card.getOrDefault("keywords", "").toString());
+            var resource = String.join(" ", path, String.join(" ", names), card.getOrDefault("keywords", "").toString());
+            var summary = String.join(" ", id, title.toString());
             var effects = card.getOrDefault("effects", List.of());
             List<Object> row = scoped ? List.of(id, method, path, title, effects, scopes) : List.of(id, method, path, title, effects);
-            index.add(new Entry(id, method, path, primary.toLowerCase(Locale.ROOT),
-                    card.getOrDefault("description", "").toString().toLowerCase(Locale.ROOT),
+            index.add(new Entry(id, method, path, staticSegments(path), resource.toLowerCase(Locale.ROOT),
+                    summary.toLowerCase(Locale.ROOT), card.getOrDefault("description", "").toString().toLowerCase(Locale.ROOT),
                     names, scopes, row));
         });
         index.sort(Comparator.comparing(Entry::id));
         document.put("operations", operations.size());
         document.put("topics", groups.grouped());
+        if (mcpPath != null && !mcpPath.isBlank()) document.put("mcp", mcpPath);
         document.put("get", Json.map("topics", basePath + "/topics",
                 "search", basePath + "/search?q={words}&topic={topic}&scope={scope}&offset={offset}",
                 "operation", basePath + "/operations/{id}", "schema", basePath + "/schemas/{name}"));
@@ -131,8 +146,8 @@ public final class AgentsApi {
                 int score = entry.score(tokens, route);
                 if (score >= 0) matches.add(new Match(entry, score));
             }
-            // Stable sort preserves ID order for equal scores.
-            matches.sort(Comparator.comparingInt(Match::score).reversed());
+            // Prefer higher score, then shallower resource paths, then alphabetical ID order (stable sort).
+            matches.sort(Comparator.comparingInt(Match::score).reversed().thenComparingInt(m -> m.entry.depth));
             total = matches.size();
             for (int i = offset; i < total && rows.size() < 15; i++) rows.add(matches.get(i).entry.row);
         }
