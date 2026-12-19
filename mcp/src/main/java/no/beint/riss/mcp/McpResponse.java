@@ -8,4 +8,5 @@ public record McpResponse(int status, String contentType, byte[] body) {
         body = body.clone();
     }
     @Override public byte[] body() { return body.clone(); }
+    byte[] rawBody() { return body; }
 }

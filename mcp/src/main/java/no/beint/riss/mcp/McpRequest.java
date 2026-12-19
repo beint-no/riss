@@ -6,4 +6,5 @@ import java.util.Map;
 public record McpRequest(String method, String path, Map<String, String> headers, byte[] body) {
     public McpRequest { headers = Map.copyOf(headers); body = body.clone(); }
     @Override public byte[] body() { return body.clone(); }
+    byte[] rawBody() { return body; }
 }

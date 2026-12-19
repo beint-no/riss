@@ -21,6 +21,7 @@ public final class McpRuntime {
     private static final String CURRENT = PROTOCOL_VERSIONS.getFirst();
     private static final String VERSION_META = "io.modelcontextprotocol/protocolVersion";
     private static final byte[] CLOSE_OBJECT = new byte[]{'}'};
+    private static final byte[] TOOL_RESULT_SUFFIX = ",\"isError\":false}}".getBytes(StandardCharsets.UTF_8);
     private static final String[] ERROR_FIELDS = {"detail", "message", "error"};
     private final Map<String, CompiledTool> tools;
     private final byte[] toolListCurrent;
@@ -41,14 +42,16 @@ public final class McpRuntime {
         private final int status;
         private final byte[][] chunks;
         private final int size;
+        private final boolean error;
         private final boolean unknownId;
 
-        private Reply(int status, byte[] body) { this(status, body, false); }
+        private Reply(int status, byte[] body) { this(status, body, false, false); }
 
-        private Reply(int status, byte[] body, boolean unknownId) {
+        private Reply(int status, byte[] body, boolean error, boolean unknownId) {
             this.status = status;
             this.chunks = new byte[][]{body};
             this.size = body.length;
+            this.error = error;
             this.unknownId = unknownId;
         }
 
@@ -58,10 +61,14 @@ public final class McpRuntime {
             int total = 0;
             for (var chunk : chunks) total += chunk.length;
             this.size = total;
+            this.error = false;
             this.unknownId = false;
         }
 
         public int status() { return status; }
+
+        /** True when this reply is a JSON-RPC error or an MCP tool error ({@code isError: true}). */
+        public boolean isError() { return error; }
 
         public byte[] body() {
             if (chunks.length == 1) return chunks[0].clone();
@@ -86,7 +93,7 @@ public final class McpRuntime {
             if (!unknownId || !CURRENT.equals(version)) return this;
             var message = Json.object(Json.parse(chunks[0]));
             message.remove("id");
-            return new Reply(status, Json.bytes(message));
+            return new Reply(status, Json.bytes(message), error, false);
         }
     }
 
@@ -149,11 +156,19 @@ public final class McpRuntime {
         return reply;
     }
 
+    Reply handleParsed(Object parsed) {
+        return process(parsed, null, executor, diagnostic -> {});
+    }
+
     private Reply process(byte[] requestBytes, Map<String, String> headers, McpExecutor requestExecutor, java.util.function.Consumer<SchemaDiagnostic> diagnostics) {
         if (requestBytes.length > maxRequestBytes) return error(413, null, -32600, "Request exceeds byte limit");
         Object parsed;
         try { parsed = Json.parse(requestBytes); }
         catch (IllegalArgumentException e) { return error(400, null, -32700, "Parse error"); }
+        return process(parsed, headers, requestExecutor, diagnostics);
+    }
+
+    private Reply process(Object parsed, Map<String, String> headers, McpExecutor requestExecutor, java.util.function.Consumer<SchemaDiagnostic> diagnostics) {
         if (!(parsed instanceof Map<?, ?>)) return error(400, null, -32600, "Expected a single JSON-RPC request");
         var request = Json.object(parsed);
         Object id = request.get("id");
@@ -271,7 +286,7 @@ public final class McpRuntime {
                 }
                 return toolError(id, detail);
             }
-            var body = response.body();
+            var body = response.rawBody();
             var mediaType = response.contentType().split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
             Object value;
             if (body.length == 0) value = null;
@@ -287,7 +302,7 @@ public final class McpRuntime {
                     return toolError(id, "API response does not match the compiled output schema");
                 }
             }
-            return toolResult(id, structured);
+            return toolResult(id, structured, Math.max(256, body.length + (body.length >> 3) + 64));
         } catch (IllegalArgumentException e) {
             return toolError(id, "API request or response does not match the compiled contract");
         } catch (IOException e) {
@@ -304,7 +319,7 @@ public final class McpRuntime {
         var type = response.contentType().split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
         if (!type.equals("application/json") && !type.endsWith("+json")) return null;
         try {
-            var body = Json.object(Json.parse(response.body()));
+            var body = Json.object(Json.parse(response.rawBody()));
             for (var field : ERROR_FIELDS) {
                 if (body.get(field) instanceof String value && !value.isBlank()) return value.substring(0, Math.min(value.length(), 2048));
             }
@@ -313,23 +328,35 @@ public final class McpRuntime {
     }
 
     private static Reply toolResult(Object id, Object structured) {
-        return result(id, Json.map("resultType", "complete", "content", List.of(Json.map("type", "text", "text", Json.write(structured))),
-                "structuredContent", structured, "isError", false));
+        return toolResult(id, structured, 256);
+    }
+
+    private static Reply toolResult(Object id, Object structured, int capacityHint) {
+        var text = Json.write(structured, capacityHint);
+        var prefix = new StringBuilder(text.length() + text.length() / 4 + 128);
+        prefix.append("{\"jsonrpc\":\"2.0\",\"id\":");
+        Json.append(prefix, id);
+        prefix.append(",\"result\":{\"resultType\":\"complete\",\"content\":[{\"type\":\"text\",\"text\":");
+        Json.quote(prefix, text);
+        prefix.append("}],\"structuredContent\":");
+        return new Reply(200, prefix.toString().getBytes(StandardCharsets.UTF_8),
+                text.getBytes(StandardCharsets.UTF_8), TOOL_RESULT_SUFFIX);
     }
 
     private static Reply toolError(Object id, String message) {
-        return result(id, Json.map("resultType", "complete", "content", List.of(Json.map("type", "text", "text", message)), "isError", true));
+        return new Reply(200, Json.bytes(Json.map("jsonrpc", "2.0", "id", id, "result",
+                Json.map("resultType", "complete", "content", List.of(Json.map("type", "text", "text", message)), "isError", true))), true, false);
     }
 
     private static Reply result(Object id, Object result) { return new Reply(200, Json.bytes(Json.map("jsonrpc", "2.0", "id", id, "result", result))); }
 
     static Reply error(int status, Object id, int code, String message) {
-        return new Reply(status, Json.bytes(Json.map("jsonrpc", "2.0", "id", id, "error", Json.map("code", code, "message", message))), id == null);
+        return new Reply(status, Json.bytes(Json.map("jsonrpc", "2.0", "id", id, "error", Json.map("code", code, "message", message))), true, id == null);
     }
 
     private static Reply unsupported(Object id, String requested) {
         return new Reply(400, Json.bytes(Json.map("jsonrpc", "2.0", "id", id, "error", Json.map("code", -32022,
-                "message", "Unsupported protocol version", "data", Json.map("supported", PROTOCOL_VERSIONS, "requested", requested)))));
+                "message", "Unsupported protocol version", "data", Json.map("supported", PROTOCOL_VERSIONS, "requested", requested)))), true, false);
     }
 
     private static String decodeHeader(String value) {
