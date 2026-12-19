@@ -172,6 +172,9 @@ public final class McpTest {
         equal(Json.parse("\"prefix\\nmiddle\\t\\\"end\\\"\""), "prefix\nmiddle\t\"end\"");
         equal(Json.write("prefix\nmiddle\t\"end\""), "\"prefix\\nmiddle\\t\\\"end\\\"\"");
         rejects(() -> Json.parse(new byte[]{(byte) 0xc0, (byte) 0xaf}));
+        rejects(() -> Json.parse(new byte[]{'{', '"', 'a', '"', ':', '"', (byte) 0xff, '"', '}'}));
+        equal(Json.parse("{\"ascii\":\"ok\",\"n\":42}".getBytes(StandardCharsets.UTF_8)), Json.parse("{\"ascii\":\"ok\",\"n\":42}"));
+        equal(Json.parse("{\"no\":\"æøå\",\"emoji\":\"😀\"}".getBytes(StandardCharsets.UTF_8)), Json.parse("{\"no\":\"æøå\",\"emoji\":\"😀\"}"));
         rejects(() -> Json.parse("1e2147483647"));
         rejects(() -> Json.parse("\"\\uＦFFF\""));
         var value = Json.parse("{\"x\":[true,false,null,1.2e3,\"\\uD83D\\uDE00\",\"æ\"]}");
@@ -212,6 +215,27 @@ public final class McpTest {
         SchemaCheck.validate(10, boundedNum);
         rejects(() -> SchemaCheck.validate(0, boundedNum));
         rejects(() -> SchemaCheck.validate(11, boundedNum));
+        var intSchema = Json.map("type", "integer");
+        SchemaCheck.validate(42, intSchema);
+        SchemaCheck.validate(42L, intSchema);
+        SchemaCheck.validate(Json.parse("1.0"), intSchema);
+        SchemaCheck.validate(Json.parse("1e3"), intSchema);
+        rejects(() -> SchemaCheck.validate(Json.parse("1.5"), intSchema));
+        var nestedSchema = Json.map("type", "object", "properties", Json.map(
+                "items", Json.map("type", "array", "items", Json.map("type", "object",
+                        "properties", Json.map("a/b~c", Json.map("type", "integer")),
+                        "required", List.of("a/b~c")))));
+        var ptrDiag = SchemaCheck.diagnostic(Json.parse("{\"items\":[{\"a/b~c\":1},{\"a/b~c\":\"bad\"}]}"), nestedSchema);
+        equal(ptrDiag, new McpRuntime.SchemaDiagnostic("/items/1/a~1b~0c", "type", "integer", "string"));
+        var reqDiag = SchemaCheck.diagnostic(Json.parse("{\"items\":[{}]}"), nestedSchema);
+        equal(reqDiag, new McpRuntime.SchemaDiagnostic("/items/0/a~1b~0c", "required", "present", "missing"));
+        var unionSchema = Json.map("type", "object", "properties", Json.map(
+                "entry", Json.map("oneOf", List.of(
+                        Json.map("type", "object", "properties", Json.map("nested", Json.map("type", "integer")), "required", List.of("nested")),
+                        Json.map("type", "object", "properties", Json.map("nested", Json.map("type", "string")), "required", List.of("nested"))))));
+        check(SchemaCheck.diagnostic(Json.parse("{\"entry\":{\"nested\":\"ok\"}}"), unionSchema) == null);
+        var unionFail = SchemaCheck.diagnostic(Json.parse("{\"entry\":{\"nested\":true}}"), unionSchema);
+        equal(unionFail, new McpRuntime.SchemaDiagnostic("/entry", "oneOf", "schema_constraint", "object"));
     }
 
     private static void requestExecutors() throws Exception {
@@ -232,6 +256,22 @@ public final class McpTest {
             for (int i = 0; i < pending.size(); i++) equal(pending.get(i).get(), "user-" + i);
         }
         equal(runtime.toolCount(), 2);
+        check(!runtime.handle(rpc("initialize", Json.map("protocolVersion", "2025-11-25", "capabilities", Map.of(),
+                "clientInfo", Json.map("name", "t", "version", "1"))), Map.of()).isError());
+        check(!runtime.handle(rpc("ping", Map.of()), Map.of()).isError());
+        check(!runtime.handle(rpc("tools/list", Map.of()), Map.of()).isError());
+        check(!runtime.handle(Json.bytes(Json.map("jsonrpc", "2.0", "method", "notifications/initialized")), Map.of()).isError());
+        var okCall = runtime.handle(request, Map.of(), _ -> new McpResponse(200, "application/json", Json.bytes(Json.map("name", "ok"))));
+        check(!okCall.isError());
+        var errCall = runtime.handle(request, Map.of(), _ -> new McpResponse(403, "application/json", Json.bytes(Json.map("detail", "denied"))));
+        check(errCall.isError());
+        var parseErr = runtime.handle("{".getBytes(StandardCharsets.UTF_8), Map.of("MCP-Protocol-Version", "2026-07-28"));
+        check(parseErr.isError());
+        check(!Json.object(Json.parse(parseErr.body())).containsKey("id"));
+        var badVersion = runtime.handle(rpc("ping", Map.of()), Map.of("MCP-Protocol-Version", "1999-01-01"));
+        check(badVersion.isError());
+        var badMethod = runtime.handle(rpc("unknown/method", Map.of()), Map.of());
+        check(badMethod.isError());
     }
 
     private static void agentsApi() {
@@ -664,6 +704,17 @@ public final class McpTest {
             client.close();
             serving.get(3, java.util.concurrent.TimeUnit.SECONDS);
         }
+        var batchOut = new java.io.ByteArrayOutputStream();
+        var batchIn = ("{bad\n[]\n"
+                + Json.write(Json.map("jsonrpc", "2.0", "method", "notifications/initialized")) + "\n"
+                + Json.write(Json.map("jsonrpc", "2.0", "id", "ok", "method", "ping")) + "\n")
+                .getBytes(StandardCharsets.UTF_8);
+        McpStdio.serve(runtime, new java.io.ByteArrayInputStream(batchIn), batchOut);
+        var batchLines = batchOut.toString(StandardCharsets.UTF_8).strip().split("\n");
+        equal(batchLines.length, 3);
+        equal(((Number) Json.object(Json.object(Json.parse(batchLines[0])).get("error")).get("code")).intValue(), -32700);
+        equal(((Number) Json.object(Json.object(Json.parse(batchLines[1])).get("error")).get("code")).intValue(), -32600);
+        equal(Json.object(Json.parse(batchLines[2])).get("id"), "ok");
     }
 
     private static byte[] rpc(String method, Map<String, Object> params) { return Json.bytes(Json.map("jsonrpc", "2.0", "id", "test", "method", method, "params", params)); }

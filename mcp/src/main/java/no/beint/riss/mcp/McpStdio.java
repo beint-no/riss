@@ -33,9 +33,11 @@ public final class McpStdio {
                 if (line.size() == 0) continue;
                 var bytes = line.toByteArray();
                 line.reset();
-                Map<String, Object> request;
-                try { request = Json.object(Json.parse(bytes)); }
-                catch (IllegalArgumentException e) { write(output, runtime.handle(bytes, null)); continue; }
+                Object parsed;
+                try { parsed = Json.parse(bytes); }
+                catch (IllegalArgumentException e) { write(output, McpRuntime.error(400, null, -32700, "Parse error")); continue; }
+                if (!(parsed instanceof Map<?, ?>)) { write(output, runtime.handleParsed(parsed)); continue; }
+                var request = Json.object(parsed);
                 if ("2.0".equals(request.get("jsonrpc")) && "notifications/cancelled".equals(request.get("method")) && !request.containsKey("id")) {
                     try {
                         var id = key(Json.object(request.get("params")).get("requestId"));
@@ -44,12 +46,12 @@ public final class McpStdio {
                     } catch (IllegalArgumentException ignored) { }
                     continue;
                 }
-                if (!request.containsKey("id")) { write(output, runtime.handle(bytes, null).forVersion(version(request))); continue; }
+                if (!request.containsKey("id")) { write(output, runtime.handleParsed(request).forVersion(version(request))); continue; }
                 if (!slots.tryAcquire()) { write(output, McpRuntime.error(200, request.get("id"), -32000, "Server is busy; retry later")); continue; }
                 var key = key(request.get("id"));
                 var task = new FutureTask<Void>(() -> {
                     try {
-                        var reply = runtime.handle(bytes, null).forVersion(version(request));
+                        var reply = runtime.handleParsed(request).forVersion(version(request));
                         if (!Thread.currentThread().isInterrupted()) write(output, reply);
                     } catch (IOException ignored) {
                     }

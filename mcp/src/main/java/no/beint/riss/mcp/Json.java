@@ -18,13 +18,22 @@ final class Json {
     private Json(String text) { this.text = text; }
 
     static Object parse(byte[] bytes) {
-        try {
-            var decoder = StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
-            return parse(decoder.decode(ByteBuffer.wrap(bytes)).toString());
-        } catch (CharacterCodingException e) {
-            throw new IllegalArgumentException("Invalid UTF-8");
+        return parse(decodeUtf8(bytes));
+    }
+
+    private static String decodeUtf8(byte[] bytes) {
+        for (byte b : bytes) {
+            if (b < 0) {
+                try {
+                    var decoder = StandardCharsets.UTF_8.newDecoder()
+                            .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+                    return decoder.decode(ByteBuffer.wrap(bytes)).toString();
+                } catch (CharacterCodingException e) {
+                    throw new IllegalArgumentException("Invalid UTF-8");
+                }
+            }
         }
+        return new String(bytes, StandardCharsets.US_ASCII);
     }
 
     static Object parse(String text) {
@@ -41,6 +50,16 @@ final class Json {
         var out = new StringBuilder();
         append(out, value, 0);
         return out.toString();
+    }
+
+    static String write(Object value, int initialCapacity) {
+        var out = new StringBuilder(Math.max(16, initialCapacity));
+        append(out, value, 0);
+        return out.toString();
+    }
+
+    static void append(StringBuilder out, Object value) {
+        append(out, value, 0);
     }
 
     @SuppressWarnings("unchecked")
@@ -262,30 +281,30 @@ final class Json {
         }
     }
 
-    private static void quote(StringBuilder out, String text) {
+    static void quote(StringBuilder out, String text) {
         out.append('"');
         int start = 0;
         int len = text.length();
         for (int i = 0; i < len; i++) {
             char c = text.charAt(i);
-            String escape = switch (c) {
-                case '"' -> "\\\"";
-                case '\\' -> "\\\\";
-                case '\n' -> "\\n";
-                case '\r' -> "\\r";
-                case '\t' -> "\\t";
-                default -> null;
-            };
-            if (escape != null) {
-                if (i > start) out.append(text, start, i);
-                out.append(escape);
-                start = i + 1;
-            } else if (c < 0x20 || Character.isSurrogate(c)) {
-                if (i > start) out.append(text, start, i);
-                out.append("\\u");
-                for (int shift = 12; shift >= 0; shift -= 4) out.append("0123456789abcdef".charAt(c >> shift & 15));
-                start = i + 1;
+            if (c >= 0x20 && c != '"' && c != '\\' && c < Character.MIN_SURROGATE) continue;
+            if (i > start) out.append(text, start, i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (c < 0x20 || Character.isSurrogate(c)) {
+                        out.append("\\u");
+                        for (int shift = 12; shift >= 0; shift -= 4) out.append("0123456789abcdef".charAt(c >> shift & 15));
+                    } else {
+                        out.append(c);
+                    }
+                }
             }
+            start = i + 1;
         }
         if (start < len) out.append(text, start, len);
         out.append('"');
