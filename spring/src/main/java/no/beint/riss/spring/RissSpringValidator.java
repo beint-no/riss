@@ -27,11 +27,6 @@ public final class RissSpringValidator implements SmartValidator {
 
     @Override
     public void validate(Object target, Errors errors) {
-        validate(target, errors, new Object[0]);
-    }
-
-    @Override
-    public void validate(Object target, Errors errors, Object... validationHints) {
         if (target == null) {
             return;
         }
@@ -53,6 +48,11 @@ public final class RissSpringValidator implements SmartValidator {
                 errors.rejectValue(field, "riss.validation", message);
             }
         });
+    }
+
+    @Override
+    public void validate(Object target, Errors errors, Object... validationHints) {
+        validate(target, errors);
     }
 
     static String resolveMessage(String rawMessage, MessageSource messageSource) {

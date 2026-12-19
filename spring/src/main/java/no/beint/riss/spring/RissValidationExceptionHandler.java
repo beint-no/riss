@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Fallback handler for {@link RissValidationException} when an application does not register a custom one.
@@ -24,7 +25,7 @@ public final class RissValidationExceptionHandler {
         var violations = exception.violations();
         var detail = violations.isEmpty()
                 ? "Validation failed"
-                : violations.stream().map(ValidationViolation::message).distinct().reduce((a, b) -> a + "; " + b).orElse("Validation failed");
+                : violations.stream().map(ValidationViolation::message).distinct().collect(Collectors.joining("; "));
         var problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
         problem.setTitle("Validation failed");
         List<Map<String, String>> fieldErrors = violations.stream().map(v -> {

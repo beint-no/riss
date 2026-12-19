@@ -124,8 +124,7 @@ internal class EnumReader(
         }
         val body = text.substring(bodyStart + 1)
         val entries = mutableListOf<EnumEntryValues>()
-        val regex = Regex("""([A-Z][A-Z0-9_]*)\s*(?:\((.*?)\))?""", RegexOption.DOT_MATCHES_ALL)
-        for (match in regex.findAll(body)) {
+        for (match in ENUM_ENTRY_REGEX.findAll(body)) {
             val name = match.groupValues[1]
             val entry = known[name] ?: continue
             val args = match.groupValues.getOrNull(2).orEmpty()
@@ -264,6 +263,10 @@ internal class EnumReader(
                 .takeIf { it.isNotEmpty() }
         }
         return readEnumEntries(enumClass.qualified().replace('.', '/'), parameterNames, bytes)
+    }
+
+    private companion object {
+        val ENUM_ENTRY_REGEX = Regex("""([A-Z][A-Z0-9_]*)\s*(?:\((.*?)\))?""", RegexOption.DOT_MATCHES_ALL)
     }
 }
 

@@ -30,6 +30,7 @@ internal class SchemaFactory(
 ) {
     private val components = linkedMapOf<String, Schema>()
     private val names = linkedMapOf<String, String>()
+    private val usedNames = hashSetOf<String>()
     private val inProgress = mutableSetOf<String>()
     private val jsonValueTypes = java.util.IdentityHashMap<KSClassDeclaration, KSType?>()
 
@@ -107,7 +108,7 @@ internal class SchemaFactory(
             }
             return applyNullability(applyConstraints(additional, sources, doc), resolved)
         }
-        primitive(qualified, resolved)?.let { primitive ->
+        primitive(qualified)?.let { primitive ->
             return applyNullability(applyConstraints(primitive, sources, doc), resolved)
         }
         val classDeclaration = declaration as? KSClassDeclaration
@@ -258,7 +259,7 @@ internal class SchemaFactory(
         }
         if (properties.isEmpty() &&
             strict &&
-            declaration.classKind in setOf(ClassKind.CLASS, ClassKind.INTERFACE)
+            (declaration.classKind == ClassKind.CLASS || declaration.classKind == ClassKind.INTERFACE)
         ) {
             diagnostics.error(
                 "RISS-SCHEMA",
@@ -528,7 +529,7 @@ internal class SchemaFactory(
         return builder.build()
     }
 
-    private fun primitive(qualified: String, type: KSType): Schema? {
+    private fun primitive(qualified: String): Schema? {
         primitiveArrays(qualified)?.let { return it }
         val kind = primitiveKind(qualified) ?: return when (qualified) {
             "org.springframework.web.multipart.MultipartFile",
@@ -689,13 +690,14 @@ internal class SchemaFactory(
         has(annotated, Names.JSON_VALUE) || has(annotated, Names.TOOLS_JSON_VALUE)
 
     private fun componentName(declaration: KSClassDeclaration, type: KSType, bindings: Bindings): String {
+        val identity = declaration.qualified() + specializationKey(declaration, type, bindings)
+        names[identity]?.let { return it }
         val docName = docSchema(declaration)?.string("name")
         val base = docName ?: declaration.simpleName.asString()
         val specialized = specialize(base, declaration, type, bindings)
-        val identity = declaration.qualified() + specializationKey(declaration, type, bindings)
-        names[identity]?.let { return it }
         val chosen = uniqueName(specialized)
         names[identity] = chosen
+        usedNames += chosen
         return chosen
     }
 
@@ -741,12 +743,12 @@ internal class SchemaFactory(
     }
 
     private fun uniqueName(preferred: String): String {
-        if (preferred !in components && preferred !in names.values) {
+        if (preferred !in components && preferred !in usedNames) {
             return preferred
         }
         var index = 2
         var next = "${preferred}_$index"
-        while (next in components || next in names.values) {
+        while (next in components || next in usedNames) {
             index++
             next = "${preferred}_$index"
         }
