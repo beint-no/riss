@@ -6,8 +6,12 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 final class Multipart {
+    private static final Pattern CONTENT_TYPE_PATTERN = Pattern.compile("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+(?:; charset=utf-8)?");
+    private static final byte[] CRLF = new byte[]{'\r', '\n'};
+
     record Body(String contentType, byte[] bytes) {}
 
     static Body encode(Map<String, Object> values, Map<String, Object> parts, int maxBytes) {
@@ -33,11 +37,11 @@ final class Multipart {
                 } else if (type.startsWith("application/json") || type.split(";", 2)[0].endsWith("+json")) bytes = Json.bytes(item);
                 else if (item instanceof String || item instanceof Number || item instanceof Boolean) bytes = item.toString().getBytes(StandardCharsets.UTF_8);
                 else throw new IllegalArgumentException("Multipart object parts require application/json");
-                if (!type.matches("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+(?:; charset=utf-8)?"))
+                if (!CONTENT_TYPE_PATTERN.matcher(type).matches())
                     throw new IllegalArgumentException("Invalid multipart content type");
                 output.writeBytes(("--" + boundary + "\r\n" + disposition + "\r\nContent-Type: " + type + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
                 output.writeBytes(bytes);
-                output.writeBytes(new byte[]{'\r', '\n'});
+                output.writeBytes(CRLF);
                 if (output.size() > maxBytes) throw new IllegalArgumentException("Encoded multipart body exceeds byte limit");
             }
         }

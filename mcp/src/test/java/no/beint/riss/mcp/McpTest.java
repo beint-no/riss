@@ -165,8 +165,12 @@ public final class McpTest {
     }
 
     private static void json() {
-        for (var invalid : List.of("", "null null", "[1,]", "{\"a\":1,}", "{\"a\":null,\"a\":2}", "01", "+1", "1.", "1e", "NaN", "\"\\uD800\"", "\"\\uDC00\"", "\"\n\"", "[".repeat(100)))
+        for (var invalid : List.of("", "null null", "[1,]", "{\"a\":1,}", "{\"a\":null,\"a\":2}", "01", "+1", "1.", "1e", "NaN", "\"\\uD800\"", "\"\\uDC00\"", "\"\n\"", "\"abc\n\"", "\"abc\\uD800\"", "\"abc\uDC00\"", "[".repeat(100)))
             rejects(() -> Json.parse(invalid));
+        equal(Json.parse("\"\""), "");
+        equal(Json.parse("\"plain ascii\""), "plain ascii");
+        equal(Json.parse("\"prefix\\nmiddle\\t\\\"end\\\"\""), "prefix\nmiddle\t\"end\"");
+        equal(Json.write("prefix\nmiddle\t\"end\""), "\"prefix\\nmiddle\\t\\\"end\\\"\"");
         rejects(() -> Json.parse(new byte[]{(byte) 0xc0, (byte) 0xaf}));
         rejects(() -> Json.parse("1e2147483647"));
         rejects(() -> Json.parse("\"\\uＦFFF\""));
@@ -198,6 +202,16 @@ public final class McpTest {
             rejects(() -> SchemaCheck.validate(Json.map("values", List.of(1, 2), "other", null), schema));
             rejects(() -> SchemaCheck.validate(Json.map("values", List.of(1, 2), "extra", null, "other", null), schema));
         }
+        var nullableString = Json.map("type", List.of("string", "null"), "minLength", 1, "maxLength", 2);
+        SchemaCheck.validate(null, nullableString);
+        SchemaCheck.validate("😀", nullableString);
+        rejects(() -> SchemaCheck.validate("", nullableString));
+        rejects(() -> SchemaCheck.validate("abc", nullableString));
+        rejects(() -> SchemaCheck.validate(42, nullableString));
+        var boundedNum = Json.map("type", "number", "exclusiveMinimum", 0, "maximum", 10);
+        SchemaCheck.validate(10, boundedNum);
+        rejects(() -> SchemaCheck.validate(0, boundedNum));
+        rejects(() -> SchemaCheck.validate(11, boundedNum));
     }
 
     private static void requestExecutors() throws Exception {
@@ -363,6 +377,15 @@ public final class McpTest {
         var literalCatalog = new String(McpCompiler.compile(Json.bytes(literal)).catalog(), StandardCharsets.UTF_8);
         check(literalCatalog.contains("\"$ref\":\"literal value\""));
         check(literalCatalog.contains("\"$ref\":{\"type\":\"string\"}"));
+        var minimal = """
+                {"agentsapi":1,"title":"Minimal","version":"1","schemas":{},"topics":{},"operations":{
+                  "triggerJob":{"method":"POST","path":"/jobs","x-mcp-annotations":{"readOnlyHint":true,"idempotentHint":true,"openWorldHint":false}}
+                }}
+                """.getBytes(StandardCharsets.UTF_8);
+        var minimalCompiled = McpCompiler.compile(minimal);
+        equal(minimalCompiled.tools(), 1);
+        var minimalTool = new CompiledTool(Json.list(Json.object(Json.parse(minimalCompiled.catalog())).get("tools")).getFirst());
+        equal(minimalTool.definition.get("annotations"), Map.of("readOnlyHint", true, "idempotentHint", true, "openWorldHint", false));
     }
 
     private static void protocol() {
@@ -551,6 +574,7 @@ public final class McpTest {
     }
 
     private static void http() throws Exception {
+        rejects(() -> new HttpApiExecutor(URI.create("/relative"), Map.of()));
         var captured = new AtomicReference<Map<String, String>>();
         var backend = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var backendWorkers = Executors.newVirtualThreadPerTaskExecutor();

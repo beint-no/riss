@@ -31,16 +31,17 @@ public final class HttpApiExecutor implements McpExecutor, AutoCloseable {
     }
 
     public HttpApiExecutor(URI upstream, Map<String, String> headers, Duration timeout, int maxResponseBytes) {
-        if (!List.of("http", "https").contains(upstream.getScheme()) || upstream.getHost() == null
+        var scheme = upstream.getScheme();
+        if ((!"http".equals(scheme) && !"https".equals(scheme)) || upstream.getHost() == null
                 || upstream.getRawUserInfo() != null || upstream.getRawQuery() != null || upstream.getRawFragment() != null)
             throw new IllegalArgumentException("Upstream must be an HTTP(S) origin with an optional base path");
         if (timeout.isNegative() || timeout.isZero() || maxResponseBytes < 1) throw new IllegalArgumentException("Invalid HTTP limits");
-        this.origin = URI.create(upstream.getScheme() + "://" + upstream.getRawAuthority());
+        this.origin = URI.create(scheme + "://" + upstream.getRawAuthority());
         var path = upstream.getRawPath();
         basePath = path == null || path.equals("/") ? "" : path.replaceFirst("/+$", "");
         if (!basePath.isEmpty()) McpCompiler.validatePath(basePath);
         headers.forEach((name, value) -> {
-            if (!name.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+") || value == null || value.chars().anyMatch(c -> c < 0x20 || c >= 0x7f))
+            if (!McpCompiler.HEADER_NAME_PATTERN.matcher(name).matches() || value == null || value.chars().anyMatch(c -> c < 0x20 || c >= 0x7f))
                 throw new IllegalArgumentException("Invalid configured HTTP header");
         });
         this.headers = Map.copyOf(headers);
@@ -86,14 +87,20 @@ public final class HttpApiExecutor implements McpExecutor, AutoCloseable {
         @Override public void onSubscribe(Flow.Subscription subscription) { this.subscription = subscription; subscription.request(1); }
         @Override public void onNext(List<ByteBuffer> items) {
             for (var item : items) {
-                if (item.remaining() > limit - bytes.size()) {
+                int remaining = item.remaining();
+                if (remaining > limit - bytes.size()) {
                     subscription.cancel();
                     result.completeExceptionally(new IOException("API response exceeds byte limit"));
                     return;
                 }
-                var chunk = new byte[item.remaining()];
-                item.get(chunk);
-                bytes.writeBytes(chunk);
+                if (item.hasArray()) {
+                    bytes.write(item.array(), item.arrayOffset() + item.position(), remaining);
+                    item.position(item.limit());
+                } else {
+                    var chunk = new byte[remaining];
+                    item.get(chunk);
+                    bytes.writeBytes(chunk);
+                }
             }
             subscription.request(1);
         }

@@ -59,7 +59,7 @@ internal class ControllerScanner(
                     val pattern = PathPatterns.combine(prefix, path)
                     if (!PathPatterns.included(pattern, includePaths, excludePaths)) return@forEach
                     mapping.methods.forEach { method ->
-                        val operation = operation(controller, function, mapping, method, pattern)
+                        val operation = operation(controller, function, mapping, pattern)
                         operations += ScannedOperation(
                             method = method,
                             path = pattern,
@@ -81,7 +81,6 @@ internal class ControllerScanner(
         controller: KSClassDeclaration,
         function: KSFunctionDeclaration,
         mapping: Mapping,
-        method: String,
         path: String,
     ): Operation {
         val doc = function.annotation(Names.DOC_OPERATION)
@@ -117,7 +116,7 @@ internal class ControllerScanner(
         pathVariables.filterNot(seenPath::contains).forEach { name ->
             diagnostics.error("RISS-PATH", location, "path variable {$name} has no @PathVariable", function)
         }
-        requestBody(function, mapping, method, location)?.let(builder::requestBody)
+        requestBody(function, mapping, location)?.let(builder::requestBody)
         responses(controller, function, mapping, location).forEach { (code, response) -> builder.response(code, response) }
         val operation = builder.build()
         // Each wire name has one schema per input location on the card.
@@ -135,7 +134,6 @@ internal class ControllerScanner(
     private fun requestBody(
         function: KSFunctionDeclaration,
         mapping: Mapping,
-        method: String,
         location: String,
     ): RequestBody? {
         val parts = function.parameters.filter { parameter ->
@@ -286,11 +284,8 @@ internal class ControllerScanner(
         return (fromFunction + fromController).distinctBy { it.string("responseCode") ?: "200" }
     }
 
-    private fun directResponses(host: KSAnnotated): List<KSAnnotation> {
-        val nested = host.annotation(Names.DOC_API_RESPONSES)?.annotations("value").orEmpty()
-        val direct = host.annotationsNamed(Names.DOC_API_RESPONSE)
-        return direct + nested
-    }
+    private fun directResponses(host: KSAnnotated): List<KSAnnotation> =
+        host.annotationsNamed(Names.DOC_API_RESPONSE)
 
     private fun pathParameter(
         parameter: KSValueParameter,
@@ -542,7 +537,7 @@ internal class ControllerScanner(
     private fun deprecated(function: KSFunctionDeclaration, doc: KSAnnotation?): Boolean {
         if (doc?.bool("deprecated") == true) return true
         return function.annotations.any { annotation ->
-            val name = annotation.annotationType.resolve().declaration.qualifiedName?.asString()
+            val name = AnnotationIndex.qualifiedName(annotation)
             name == "kotlin.Deprecated" || name == "java.lang.Deprecated"
         }
     }
@@ -568,7 +563,7 @@ internal class ControllerScanner(
     private fun isFile(type: KSType): Boolean {
         val qualified = type.declaration.qualifiedName?.asString()
         if (qualified == "org.springframework.web.multipart.MultipartFile") return true
-        if (qualified in setOf("kotlin.collections.List", "java.util.List")) {
+        if (qualified == "kotlin.collections.List" || qualified == "java.util.List") {
             val item = type.arguments.firstOrNull()?.type?.resolve()?.declaration?.qualifiedName?.asString()
             return item == "org.springframework.web.multipart.MultipartFile"
         }

@@ -21,6 +21,7 @@ public final class McpRuntime {
     private static final String CURRENT = PROTOCOL_VERSIONS.getFirst();
     private static final String VERSION_META = "io.modelcontextprotocol/protocolVersion";
     private static final byte[] CLOSE_OBJECT = new byte[]{'}'};
+    private static final String[] ERROR_FIELDS = {"detail", "message", "error"};
     private final Map<String, CompiledTool> tools;
     private final byte[] toolListCurrent;
     private final byte[] toolListLegacy;
@@ -143,7 +144,7 @@ public final class McpRuntime {
                         java.util.function.Consumer<SchemaDiagnostic> diagnostics) {
         var reply = process(requestBytes, headers, java.util.Objects.requireNonNull(requestExecutor),
                 java.util.Objects.requireNonNull(diagnostics));
-        if (headers != null) for (var entry : headers.entrySet())
+        if (headers != null && reply.unknownId) for (var entry : headers.entrySet())
             if (entry.getKey().equalsIgnoreCase("MCP-Protocol-Version")) return reply.forVersion(entry.getValue());
         return reply;
     }
@@ -165,11 +166,14 @@ public final class McpRuntime {
         var params = Json.objectOrEmpty(request.get("params"));
         if (params.containsKey("_meta") && !(params.get("_meta") instanceof Map<?, ?>))
             return error(400, id, -32602, "_meta must be an object");
-        Map<String, Object> meta;
-        try { meta = Json.objectOrEmpty(params.get("_meta")); }
-        catch (IllegalArgumentException e) { return error(400, id, -32602, "_meta must be an object"); }
-        var normalized = new LinkedHashMap<String, String>();
-        if (headers != null) headers.forEach((key, value) -> normalized.put(key.toLowerCase(Locale.ROOT), value));
+        var meta = Json.objectOrEmpty(params.get("_meta"));
+        Map<String, String> normalized;
+        if (headers == null || headers.isEmpty()) {
+            normalized = Map.of();
+        } else {
+            normalized = LinkedHashMap.newLinkedHashMap(headers.size());
+            headers.forEach((key, value) -> normalized.put(key.toLowerCase(Locale.ROOT), value));
+        }
         var version = normalized.getOrDefault("mcp-protocol-version", String.valueOf(meta.getOrDefault(VERSION_META, "2025-03-26")));
         if (headers != null && meta.containsKey(VERSION_META) && !java.util.Objects.equals(meta.get(VERSION_META), normalized.get("mcp-protocol-version")))
             return error(400, id, -32020, "Protocol version header does not match request metadata");
@@ -253,14 +257,15 @@ public final class McpRuntime {
         try {
             var response = requestExecutor.execute(request);
             if (response.status() < 200 || response.status() >= 300) {
-                String detail = switch (response.status()) {
+                int status = response.status();
+                String detail = switch (status) {
                     case 401 -> "API authentication failed";
                     case 403 -> "API permission denied";
                     case 404 -> "API resource not found";
                     case 429 -> "API rate limit exceeded; retry later";
-                    default -> "API returned HTTP " + response.status();
+                    default -> "API returned HTTP " + status;
                 };
-                if (List.of(400, 409, 422).contains(response.status())) {
+                if (status == 400 || status == 409 || status == 422) {
                     var message = validationMessage(response);
                     if (message != null) detail += ": " + message;
                 }
@@ -274,8 +279,8 @@ public final class McpRuntime {
             else if (mediaType.startsWith("text/")) value = new String(body, StandardCharsets.UTF_8);
             else value = Json.map("contentType", mediaType, "base64", Base64.getEncoder().encodeToString(body));
             var structured = Json.map("status", response.status(), "result", value);
-            if (tool.definition.get("outputSchema") instanceof Map<?, ?> schema) {
-                var diagnostic = SchemaCheck.diagnostic(structured, Json.object(schema));
+            if (tool.outputSchema != null) {
+                var diagnostic = SchemaCheck.diagnostic(structured, tool.outputSchema);
                 if (diagnostic != null) {
                     try { diagnostics.accept(diagnostic); }
                     catch (RuntimeException ignored) { /* Observability must not change the protocol result. */ }
@@ -300,7 +305,7 @@ public final class McpRuntime {
         if (!type.equals("application/json") && !type.endsWith("+json")) return null;
         try {
             var body = Json.object(Json.parse(response.body()));
-            for (var field : List.of("detail", "message", "error")) {
+            for (var field : ERROR_FIELDS) {
                 if (body.get(field) instanceof String value && !value.isBlank()) return value.substring(0, Math.min(value.length(), 2048));
             }
         } catch (IllegalArgumentException ignored) { }

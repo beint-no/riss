@@ -8,9 +8,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** Read-only discovery over one trusted, compiled AgentsAPI catalog. No HTTP or execution privileges. */
 public final class AgentsApi {
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final List<String> SCOPED_COLUMNS = List.of("id", "method", "path", "title", "effects", "scopes");
+    private static final List<String> UNSCOPED_COLUMNS = List.of("id", "method", "path", "title", "effects");
     static int staticSegments(String path) {
         int count = 0;
         for (var segment : path.split("/")) {
@@ -124,7 +128,7 @@ public final class AgentsApi {
     public byte[] search(String query, int offset, String topic, String scope) {
         if (query.length() > 256 || offset < 0) throw new IllegalArgumentException("Invalid search");
         var tokens = query.isEmpty() ? List.<String>of()
-                : Arrays.stream(query.toLowerCase(Locale.ROOT).split("\\s+")).filter(s -> !s.isEmpty()).distinct().toList();
+                : Arrays.stream(WHITESPACE.split(query.toLowerCase(Locale.ROOT))).filter(s -> !s.isEmpty()).distinct().toList();
         var rows = new ArrayList<List<Object>>(15);
         int total = 0;
         if (tokens.isEmpty()) {
@@ -151,8 +155,7 @@ public final class AgentsApi {
             total = matches.size();
             for (int i = offset; i < total && rows.size() < 15; i++) rows.add(matches.get(i).entry.row);
         }
-        var columns = scoped ? List.of("id", "method", "path", "title", "effects", "scopes")
-                : List.of("id", "method", "path", "title", "effects");
+        var columns = scoped ? SCOPED_COLUMNS : UNSCOPED_COLUMNS;
         var result = Json.map("total", total, "columns", columns, "rows", rows);
         if (total > 0 && topics.get(topic) instanceof String description && !description.isBlank())
             result.put("topicDescription", description);

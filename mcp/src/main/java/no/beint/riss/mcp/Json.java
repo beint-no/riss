@@ -63,7 +63,7 @@ final class Json {
     }
 
     static Map<String, Object> map(Object... pairs) {
-        var result = new LinkedHashMap<String, Object>();
+        var result = LinkedHashMap.<String, Object>newLinkedHashMap(pairs.length / 2);
         for (int i = 0; i < pairs.length; i += 2) result.put((String) pairs[i], pairs[i + 1]);
         return result;
     }
@@ -115,14 +115,37 @@ final class Json {
     }
 
     private String stringValue() {
-        position++;
-        var out = new StringBuilder();
-        while (position < text.length()) {
+        int start = ++position;
+        int len = text.length();
+        while (position < len) {
+            char c = text.charAt(position);
+            if (c == '"') {
+                String value = text.substring(start, position);
+                position++;
+                return value;
+            }
+            if (c < 0x20) {
+                position++;
+                throw invalid();
+            }
+            if (c == '\\' || Character.isSurrogate(c)) {
+                return stringValueSlow(start);
+            }
+            position++;
+        }
+        throw invalid();
+    }
+
+    private String stringValueSlow(int start) {
+        int len = text.length();
+        var out = new StringBuilder(Math.max(16, (position - start) + 16));
+        out.append(text, start, position);
+        while (position < len) {
             char c = text.charAt(position++);
             if (c == '"') return out.toString();
             if (c < 0x20) throw invalid();
             if (c == '\\') {
-                if (position == text.length()) throw invalid();
+                if (position == len) throw invalid();
                 c = switch (text.charAt(position++)) {
                     case '"' -> '"'; case '\\' -> '\\'; case '/' -> '/';
                     case 'b' -> '\b'; case 'f' -> '\f'; case 'n' -> '\n';
@@ -132,10 +155,10 @@ final class Json {
             }
             if (Character.isHighSurrogate(c)) {
                 char low;
-                if (position + 1 < text.length() && text.charAt(position) == '\\' && text.charAt(position + 1) == 'u') {
+                if (position + 1 < len && text.charAt(position) == '\\' && text.charAt(position + 1) == 'u') {
                     position += 2;
                     low = hex();
-                } else if (position < text.length()) low = text.charAt(position++);
+                } else if (position < len) low = text.charAt(position++);
                 else throw invalid();
                 if (!Character.isLowSurrogate(low)) throw invalid();
                 out.append(c).append(low);
@@ -241,19 +264,30 @@ final class Json {
 
     private static void quote(StringBuilder out, String text) {
         out.append('"');
-        for (int i = 0; i < text.length(); i++) {
+        int start = 0;
+        int len = text.length();
+        for (int i = 0; i < len; i++) {
             char c = text.charAt(i);
-            switch (c) {
-                case '"' -> out.append("\\\""); case '\\' -> out.append("\\\\");
-                case '\n' -> out.append("\\n"); case '\r' -> out.append("\\r"); case '\t' -> out.append("\\t");
-                default -> {
-                    if (c < 0x20 || Character.isSurrogate(c)) {
-                        out.append("\\u");
-                        for (int shift = 12; shift >= 0; shift -= 4) out.append("0123456789abcdef".charAt(c >> shift & 15));
-                    } else out.append(c);
-                }
+            String escape = switch (c) {
+                case '"' -> "\\\"";
+                case '\\' -> "\\\\";
+                case '\n' -> "\\n";
+                case '\r' -> "\\r";
+                case '\t' -> "\\t";
+                default -> null;
+            };
+            if (escape != null) {
+                if (i > start) out.append(text, start, i);
+                out.append(escape);
+                start = i + 1;
+            } else if (c < 0x20 || Character.isSurrogate(c)) {
+                if (i > start) out.append(text, start, i);
+                out.append("\\u");
+                for (int shift = 12; shift >= 0; shift -= 4) out.append("0123456789abcdef".charAt(c >> shift & 15));
+                start = i + 1;
             }
         }
+        if (start < len) out.append(text, start, len);
         out.append('"');
     }
 }

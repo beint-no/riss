@@ -8,12 +8,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /** Compact progressive-disclosure tool surface backed by a compiled catalog. */
 final class McpDiscovery {
     static final String SEARCH_TOOL = "search_operations";
     static final String DESCRIBE_TOOL = "describe_operation";
     static final String CALL_TOOL = "call_operation";
+
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     private static final int DEFAULT_LIMIT = 25;
     private static final int MAX_LIMIT = 100;
@@ -65,7 +68,22 @@ final class McpDiscovery {
 
     record CallTarget(String operation, Map<String, Object> arguments) {}
 
-    private record Entry(CompiledTool tool, String nameLower, String titleLower, String pathLower, String tagsLower, String descLower) {}
+    private record Entry(CompiledTool tool, int depth, String nameLower, String titleLower, String pathLower,
+                         List<String> tagLowers, String tagsLower, String descLower) {
+        boolean matchesTag(String tagLower) {
+            for (var tag : tagLowers) {
+                if (tag.contains(tagLower)) return true;
+            }
+            return false;
+        }
+
+        boolean matchesTagExact(String tagLower) {
+            for (var tag : tagLowers) {
+                if (tag.equals(tagLower)) return true;
+            }
+            return false;
+        }
+    }
 
     private final Map<String, CompiledTool> tools;
     private final List<Entry> index;
@@ -80,12 +98,15 @@ final class McpDiscovery {
         var tagCounts = new TreeMap<String, Integer>(String.CASE_INSENSITIVE_ORDER);
         for (var tool : tools.values()) {
             groups.add(tool.scopes, tool.tags);
+            var tagLowers = tool.tags.stream().map(t -> t.toLowerCase(Locale.ROOT)).toList();
             entries.add(new Entry(
                     tool,
+                    AgentsApi.staticSegments(tool.path),
                     tool.name.toLowerCase(Locale.ROOT),
                     tool.title.toLowerCase(Locale.ROOT),
                     tool.path.toLowerCase(Locale.ROOT),
-                    String.join(" ", tool.tags).toLowerCase(Locale.ROOT),
+                    tagLowers,
+                    String.join(" ", tagLowers),
                     (tool.description + " " + tool.guidance.getOrDefault("keywords", "")).toLowerCase(Locale.ROOT)));
             for (var tag : tool.tags) tagCounts.merge(tag, 1, Integer::sum);
         }
@@ -138,17 +159,17 @@ final class McpDiscovery {
         }
 
         var tokens = query.isEmpty() ? List.<String>of()
-                : java.util.Arrays.stream(query.toLowerCase(Locale.ROOT).split("\\s+")).filter(s -> !s.isEmpty()).toList();
+                : java.util.Arrays.stream(WHITESPACE.split(query.toLowerCase(Locale.ROOT))).filter(s -> !s.isEmpty()).toList();
         var tagLower = tag.toLowerCase(Locale.ROOT);
         var pathLower = path.toLowerCase(Locale.ROOT);
 
-        record Scored(CompiledTool tool, int score) {}
+        record Scored(CompiledTool tool, int depth, int score) {}
         var matches = new ArrayList<Scored>();
         for (var entry : index) {
             if (!scope.isEmpty() && !scope.equals("all") && !entry.tool.scopes.contains(scope)) continue;
             if (!method.isEmpty() && !entry.tool.method.equals(method)) continue;
             if (!pathLower.isEmpty() && !entry.pathLower.contains(pathLower)) continue;
-            if (!tagLower.isEmpty() && entry.tool.tags.stream().noneMatch(t -> t.toLowerCase(Locale.ROOT).contains(tagLower))) continue;
+            if (!tagLower.isEmpty() && !entry.matchesTag(tagLower)) continue;
             int score = 0;
             boolean matched = true;
             for (var token : tokens) {
@@ -163,11 +184,11 @@ final class McpDiscovery {
                 score += tokenScore;
             }
             if (!matched) continue;
-            if (!tagLower.isEmpty() && entry.tool.tags.stream().anyMatch(t -> t.equalsIgnoreCase(tagLower))) score += 25;
-            matches.add(new Scored(entry.tool, score));
+            if (!tagLower.isEmpty() && entry.matchesTagExact(tagLower)) score += 25;
+            matches.add(new Scored(entry.tool, entry.depth, score));
         }
         matches.sort(Comparator.<Scored>comparingInt(Scored::score).reversed()
-                .thenComparingInt(s -> AgentsApi.staticSegments(s.tool.path))
+                .thenComparingInt(Scored::depth)
                 .thenComparing(s -> s.tool.name));
 
         var page = new ArrayList<Map<String, Object>>();

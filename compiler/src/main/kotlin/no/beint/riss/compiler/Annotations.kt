@@ -8,9 +8,7 @@ import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeAlias
 
 internal object Names {
-    const val REST_CONTROLLER = "org.springframework.web.bind.annotation.RestController"
     const val CONTROLLER = "org.springframework.stereotype.Controller"
-    const val RESPONSE_BODY = "org.springframework.web.bind.annotation.ResponseBody"
     const val RESPONSE_STATUS = "org.springframework.web.bind.annotation.ResponseStatus"
     const val REQUEST_MAPPING = "org.springframework.web.bind.annotation.RequestMapping"
     const val GET_MAPPING = "org.springframework.web.bind.annotation.GetMapping"
@@ -54,7 +52,6 @@ internal object Names {
     const val JSON_IGNORE = "com.fasterxml.jackson.annotation.JsonIgnore"
     const val JSON_PROPERTY = "com.fasterxml.jackson.annotation.JsonProperty"
     const val JSON_VALUE = "com.fasterxml.jackson.annotation.JsonValue"
-    const val JSON_ANY_SETTER = "com.fasterxml.jackson.annotation.JsonAnySetter"
     const val TOOLS_JSON_IGNORE = "tools.jackson.annotation.JsonIgnore"
     const val TOOLS_JSON_PROPERTY = "tools.jackson.annotation.JsonProperty"
     const val TOOLS_JSON_VALUE = "tools.jackson.annotation.JsonValue"

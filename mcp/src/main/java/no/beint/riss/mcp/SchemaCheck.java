@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 
 final class SchemaCheck {
+    private static final String[] COMBINATORS = {"allOf", "anyOf", "oneOf"};
+
     private SchemaCheck() {}
 
     private static final class State {
@@ -53,7 +55,7 @@ final class SchemaCheck {
             var key = ref.substring(8).replace("~1", "/").replace("~0", "~");
             check(value, Json.object(root.get("$defs")).get(key), root, path, depth + 1, state);
         }
-        for (var keyword : List.of("allOf", "anyOf", "oneOf")) {
+        for (var keyword : COMBINATORS) {
             if (!(schema.get(keyword) instanceof List<?> variants)) continue;
             int matches = 0;
             for (var variant : variants) {
@@ -66,46 +68,80 @@ final class SchemaCheck {
         }
         if (schema.get("type") instanceof String type && !matches(value, type))
             throw state.fail(path + ": expected " + type, path, "type", type, value);
-        if (schema.get("type") instanceof List<?> types && types.stream().noneMatch(type -> matches(value, Json.string(type))))
-            throw state.fail(path + ": unexpected JSON type", path, "type", String.join("|", types.stream().map(Json::string).toList()), value);
-        if (schema.get("enum") instanceof List<?> values && values.stream().noneMatch(candidate -> equivalent(candidate, value)))
-            throw state.fail(path + ": value is outside the enum", path, "enum", "schema_constraint", value);
+        if (schema.get("type") instanceof List<?> types) {
+            boolean matchedType = false;
+            for (var type : types) {
+                if (matches(value, Json.string(type))) { matchedType = true; break; }
+            }
+            if (!matchedType)
+                throw state.fail(path + ": unexpected JSON type", path, "type", String.join("|", types.stream().map(Json::string).toList()), value);
+        }
+        if (schema.get("enum") instanceof List<?> values) {
+            boolean matchedEnum = false;
+            for (var candidate : values) {
+                if (equivalent(candidate, value)) { matchedEnum = true; break; }
+            }
+            if (!matchedEnum)
+                throw state.fail(path + ": value is outside the enum", path, "enum", "schema_constraint", value);
+        }
         if (schema.containsKey("const") && !equivalent(schema.get("const"), value))
             throw state.fail(path + ": unexpected constant", path, "const", "schema_constraint", value);
         if (value instanceof Map<?, ?>) {
             var object = Json.object(value);
-            for (var required : Json.list(schema.getOrDefault("required", List.of())))
-                if (!object.containsKey(required)) throw state.fail(path + ": missing " + required, state.property(path, Json.string(required)), "required", "present", null);
+            if (schema.get("required") instanceof List<?> requiredList) {
+                for (var required : requiredList)
+                    if (!object.containsKey(required)) throw state.fail(path + ": missing " + required, state.property(path, Json.string(required)), "required", "present", null);
+            } else if (schema.containsKey("required")) {
+                Json.list(schema.get("required"));
+            }
             var properties = Json.objectOrEmpty(schema.get("properties"));
+            boolean hasAdditional = schema.containsKey("additionalProperties");
+            var additional = hasAdditional ? schema.get("additionalProperties") : null;
             for (var entry : object.entrySet()) {
-                if (properties.containsKey(entry.getKey())) check(entry.getValue(), properties.get(entry.getKey()), root, state.property(path, entry.getKey()), depth + 1, state);
-                else if (schema.containsKey("additionalProperties")) check(entry.getValue(), schema.get("additionalProperties"), root, state.property(path, state.output ? "<additional-property>" : entry.getKey()), depth + 1, state);
+                var key = entry.getKey();
+                var propSchema = properties.get(key);
+                if (propSchema != null || properties.containsKey(key)) check(entry.getValue(), propSchema, root, state.property(path, key), depth + 1, state);
+                else if (hasAdditional) check(entry.getValue(), additional, root, state.property(path, state.output ? "<additional-property>" : key), depth + 1, state);
             }
             size(object.size(), schema, "minProperties", "maxProperties", path, value, state);
         }
         if (value instanceof List<?> list) {
             size(list.size(), schema, "minItems", "maxItems", path, value, state);
-            if (schema.containsKey("items")) for (int i = 0; i < list.size(); i++) check(list.get(i), schema.get("items"), root, state.index(path, i), depth + 1, state);
+            if (schema.containsKey("items")) {
+                var itemSchema = schema.get("items");
+                for (int i = 0; i < list.size(); i++) check(list.get(i), itemSchema, root, state.index(path, i), depth + 1, state);
+            }
         }
-        if (value instanceof String string) size(string.codePointCount(0, string.length()), schema, "minLength", "maxLength", path, value, state);
+        if (value instanceof String string && (schema.get("minLength") instanceof Number || schema.get("maxLength") instanceof Number)) {
+            size(string.codePointCount(0, string.length()), schema, "minLength", "maxLength", path, value, state);
+        }
         if (value instanceof Number number) {
-            var decimal = decimal(number);
-            bound(decimal, schema, "minimum", -1, false, path, value, state);
-            bound(decimal, schema, "maximum", 1, false, path, value, state);
-            bound(decimal, schema, "exclusiveMinimum", -1, true, path, value, state);
-            bound(decimal, schema, "exclusiveMaximum", 1, true, path, value, state);
+            var min = schema.get("minimum") instanceof Number n ? n : null;
+            var max = schema.get("maximum") instanceof Number n ? n : null;
+            var exMin = schema.get("exclusiveMinimum") instanceof Number n ? n : null;
+            var exMax = schema.get("exclusiveMaximum") instanceof Number n ? n : null;
+            if (min != null || max != null || exMin != null || exMax != null) {
+                var decimal = decimal(number);
+                if (min != null) bound(decimal, min, "minimum", -1, false, path, value, state);
+                if (max != null) bound(decimal, max, "maximum", 1, false, path, value, state);
+                if (exMin != null) bound(decimal, exMin, "exclusiveMinimum", -1, true, path, value, state);
+                if (exMax != null) bound(decimal, exMax, "exclusiveMaximum", 1, true, path, value, state);
+            }
         }
     }
 
-    private static void bound(BigDecimal value, Map<String, Object> schema, String key, int invalidDirection, boolean exclusive, String path, Object actual, State state) {
-        if (!(schema.get(key) instanceof Number bound)) return;
+    private static void bound(BigDecimal value, Number bound, String key, int invalidDirection, boolean exclusive, String path, Object actual, State state) {
         int direction = value.compareTo(decimal(bound));
         if (direction == invalidDirection || exclusive && direction == 0) throw state.fail(path + ": violates " + key, path, key, "schema_constraint", actual);
     }
 
     private static void size(int value, Map<String, Object> schema, String min, String max, String path, Object actual, State state) {
-        bound(BigDecimal.valueOf(value), schema, min, -1, false, path, actual, state);
-        bound(BigDecimal.valueOf(value), schema, max, 1, false, path, actual, state);
+        var minBound = schema.get(min) instanceof Number n ? n : null;
+        var maxBound = schema.get(max) instanceof Number n ? n : null;
+        if (minBound == null && maxBound == null) return;
+        var decimal = BigDecimal.valueOf(value);
+        if (minBound != null) bound(decimal, minBound, min, -1, false, path, actual, state);
+        if (maxBound != null) bound(decimal, maxBound, max, 1, false, path, actual, state);
     }
 
     private static BigDecimal decimal(Number number) {

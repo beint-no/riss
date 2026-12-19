@@ -70,7 +70,7 @@ violations to `build/riss/lint-violations.txt`.
 
 ## Modules
 
-- `model`: contract types shared by both writers
+- `model`: shared contract model for AgentsAPI
 - `runtime`: `SpecSet` and compile-time annotations
 - `compiler`: KSP processor. Emits deterministic compact JSON without runtime dependencies
 - `spring`: MVC request validation

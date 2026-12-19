@@ -6,10 +6,17 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 final class CompiledTool {
+    private static final Set<String> METHODS = Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS");
+
+    private record ParameterBinding(String group, String name, String style, boolean explode) {}
+
     final Map<String, Object> definition;
+    final Map<String, Object> inputSchema;
+    final Map<String, Object> outputSchema;
     final String name;
     final String method;
     final String path;
@@ -19,18 +26,20 @@ final class CompiledTool {
     final String description;
     final Map<String, Object> guidance;
     private final String bodyType;
-    private final List<Object> parameters;
+    private final List<ParameterBinding> parameters;
     private final Map<String, Object> bodyParts;
 
     CompiledTool(Object data) {
         var compiled = Json.object(data);
         guidance = Json.objectOrEmpty(compiled.get("guidance"));
         definition = Json.object(compiled.get("tool"));
+        inputSchema = Json.object(definition.get("inputSchema"));
+        outputSchema = definition.get("outputSchema") instanceof Map<?, ?> schema ? Json.object(schema) : null;
         name = Json.string(definition.get("name"));
         title = definition.get("title") instanceof String value ? value : "";
         description = definition.get("description") instanceof String value ? value : "";
         method = Json.string(compiled.get("method"));
-        if (!List.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS").contains(method))
+        if (!METHODS.contains(method))
             throw new IllegalArgumentException("Invalid catalog method");
         path = Json.string(compiled.get("path"));
         McpCompiler.validatePath(path);
@@ -39,25 +48,34 @@ final class CompiledTool {
                 ? raw.stream().filter(String.class::isInstance).map(String.class::cast).toList()
                 : List.of();
         bodyType = Json.string(compiled.get("bodyType"));
-        parameters = Json.list(compiled.get("parameters"));
+        var rawParameters = Json.list(compiled.get("parameters"));
+        var parsedParameters = new ArrayList<ParameterBinding>(rawParameters.size());
+        for (var item : rawParameters) {
+            var parameter = Json.object(item);
+            parsedParameters.add(new ParameterBinding(
+                    Json.string(parameter.get("group")),
+                    Json.string(parameter.get("name")),
+                    Json.string(parameter.get("style")),
+                    Boolean.TRUE.equals(parameter.get("explode"))));
+        }
+        parameters = List.copyOf(parsedParameters);
         bodyParts = Json.objectOrEmpty(compiled.get("bodyParts"));
     }
 
     McpRequest request(Map<String, Object> arguments, int maxRequestBytes) {
-        SchemaCheck.validate(arguments, Json.object(definition.get("inputSchema")));
+        SchemaCheck.validate(arguments, inputSchema);
         var targetPath = path;
         var query = new ArrayList<String>();
         var headers = new LinkedHashMap<String, String>();
-        for (var item : parameters) {
-            var parameter = Json.object(item);
-            var group = Json.string(parameter.get("group"));
-            var name = Json.string(parameter.get("name"));
+        for (var parameter : parameters) {
+            var group = parameter.group;
+            var name = parameter.name;
             var values = Json.objectOrEmpty(arguments.get(group));
             if (!values.containsKey(name)) continue;
             var value = values.get(name);
             if (value == null) throw new IllegalArgumentException(group + "." + name + ": null has no HTTP parameter representation");
-            var style = Json.string(parameter.get("style"));
-            boolean explode = Boolean.TRUE.equals(parameter.get("explode"));
+            var style = parameter.style;
+            boolean explode = parameter.explode;
             switch (group) {
                 case "path" -> {
                     String encoded = simple(value, explode, true);

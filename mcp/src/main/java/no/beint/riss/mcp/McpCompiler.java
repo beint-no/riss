@@ -9,10 +9,21 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /** Compiles AgentsAPI 1 JSON into a portable catalog, without loading application classes. */
 public final class McpCompiler {
     private static final Set<String> METHODS = Set.of("get", "post", "put", "patch", "delete", "head", "options");
+    private static final Set<String> READ_ONLY_METHODS = Set.of("get", "head", "options");
+    private static final Set<String> PARAMETER_LOCATIONS = Set.of("path", "query", "header");
+    private static final Set<String> QUERY_STYLES = Set.of("form", "deepObject", "spaceDelimited", "pipeDelimited");
+    private static final Set<String> NON_QUERY_STYLES = Set.of("simple");
+    private static final String[] ANNOTATION_HINTS = {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"};
+    private static final String[] GUIDANCE_KEYS = {"keywords", "effects", "preconditions", "retry", "outcomes", "deprecated"};
+    private static final Set<String> GENERIC_SUMMARIES = Set.of("get", "list", "create", "update", "delete");
+    private static final Pattern OPERATION_ID_PATTERN = Pattern.compile("[A-Za-z0-9_.-]{1,128}");
+    static final Pattern HEADER_NAME_PATTERN = Pattern.compile("[!#$%&'*+.^_`|~0-9A-Za-z-]+");
+    private static final Pattern PATH_PARAM_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final Set<String> BLOCKED_HEADERS = Set.of("authorization", "cookie", "host", "connection",
             "content-length", "content-type", "transfer-encoding", "upgrade", "expect", "proxy-authorization",
             "forwarded", "accept", "te", "trailer");
@@ -44,7 +55,7 @@ public final class McpCompiler {
             if (!routes.add(method + " " + path)) throw new IllegalArgumentException("Duplicate route: " + method + " " + path);
             if (!includedOperations.isEmpty() && !includedOperations.contains(name)) continue;
             found.add(name);
-            if (readOnly && !Set.of("get", "head", "options").contains(method)) continue;
+            if (readOnly && !READ_ONLY_METHODS.contains(method)) continue;
             try {
                 tools.put(name, compileTool(document, definitions, bind(document, name, card), method, path));
             } catch (UnsupportedOperationException e) {
@@ -68,7 +79,7 @@ public final class McpCompiler {
     private static Map<String, Object> compileTool(Map<String, Object> document, Map<String, Object> definitions,
             Map<String, Object> operation, String method, String path) {
         var name = Json.string(operation.get("operationId"));
-        if (!name.matches("[A-Za-z0-9_.-]{1,128}")) throw new IllegalArgumentException("Invalid MCP operationId: " + name);
+        if (!OPERATION_ID_PATTERN.matcher(name).matches()) throw new IllegalArgumentException("Invalid MCP operationId: " + name);
         var prefix = "#/schemas/";
         var input = Json.map("type", "object", "properties", new LinkedHashMap<>(), "additionalProperties", false);
         var groups = Json.object(input.get("properties"));
@@ -80,7 +91,7 @@ public final class McpCompiler {
             var parameterName = Json.string(parameter.get("name"));
             if (credentialParameter(document, location, parameterName)) continue;
             if (location.equals("header") && !allowedHeader(parameterName)) continue;
-            if (!Set.of("path", "query", "header").contains(location))
+            if (!PARAMETER_LOCATIONS.contains(location))
                 throw new UnsupportedOperationException("Unsupported parameter location: " + location);
             var groupName = location.equals("header") ? "headers" : location;
             var group = Json.object(groups.computeIfAbsent(groupName,
@@ -96,7 +107,7 @@ public final class McpCompiler {
                 if (!requiredGroups.contains(groupName)) requiredGroups.add(groupName);
             }
             var style = parameter.getOrDefault("style", location.equals("query") ? "form" : "simple");
-            if (!(location.equals("query") ? Set.of("form", "deepObject", "spaceDelimited", "pipeDelimited") : Set.of("simple")).contains(style))
+            if (!(location.equals("query") ? QUERY_STYLES : NON_QUERY_STYLES).contains(style))
                 throw new UnsupportedOperationException("Unsupported parameter style: " + style);
             bindings.add(Json.map("group", groupName, "name", parameterName, "style", style,
                     "explode", parameter.getOrDefault("explode", style.equals("form")), "required", required));
@@ -162,7 +173,7 @@ public final class McpCompiler {
             case "post", "patch" -> hints.put("readOnlyHint", false);
         }
         if (operation.get("x-mcp-annotations") instanceof Map<?, ?> annotations) {
-            for (var hint : List.of("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")) {
+            for (var hint : ANNOTATION_HINTS) {
                 if (annotations.get(hint) instanceof Boolean value) hints.put(hint, value);
             }
         }
@@ -203,8 +214,8 @@ public final class McpCompiler {
     }
 
     private static Map<String, Object> bind(Map<String, Object> catalog, String id, Map<String, Object> card) {
-        var headers = Json.object(catalog.get("headers"));
-        var responses = Json.object(catalog.get("responses"));
+        var headers = Json.objectOrEmpty(catalog.get("headers"));
+        var responses = Json.objectOrEmpty(catalog.get("responses"));
         var parameters = new ArrayList<Object>();
         Json.objectOrEmpty(card.get("inputs")).forEach((location, group) ->
                 Json.object(group).forEach((name, input) -> {
@@ -226,8 +237,9 @@ public final class McpCompiler {
                 "requestBody", card.get("body"), "summary", card.get("title"), "tags", card.get("topics"),
                 "description", card.getOrDefault("description", ""));
         if (card.containsKey("scopes")) operation.put("scopes", card.get("scopes"));
+        if (card.containsKey("x-mcp-annotations")) operation.put("x-mcp-annotations", card.get("x-mcp-annotations"));
         var guidance = new LinkedHashMap<String, Object>();
-        for (var key : List.of("keywords", "effects", "preconditions", "retry", "outcomes", "deprecated"))
+        for (var key : GUIDANCE_KEYS)
             if (card.containsKey(key)) guidance.put(key, card.get(key));
         if (!guidance.isEmpty()) operation.put("guidance", guidance);
         return operation;
@@ -245,7 +257,7 @@ public final class McpCompiler {
 
     static boolean allowedHeader(String name) {
         var lower = name.toLowerCase(Locale.ROOT);
-        return name.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+") && !BLOCKED_HEADERS.contains(lower)
+        return HEADER_NAME_PATTERN.matcher(name).matches() && !BLOCKED_HEADERS.contains(lower)
                 && !lower.startsWith("proxy-") && !lower.startsWith("sec-") && !lower.startsWith("x-forwarded-");
     }
 
@@ -284,7 +296,7 @@ public final class McpCompiler {
             }
             if (depth != 0) throw new IllegalArgumentException("Unclosed path parameter: " + path);
             var name = path.substring(start, i).split(":", 2)[0];
-            if (!name.matches("[A-Za-z_][A-Za-z0-9_]*")) throw new IllegalArgumentException("Invalid path parameter: " + name);
+            if (!PATH_PARAM_PATTERN.matcher(name).matches()) throw new IllegalArgumentException("Invalid path parameter: " + name);
             result.append('{').append(name).append('}');
         }
         return result.toString();
@@ -299,7 +311,7 @@ public final class McpCompiler {
 
     private static String summary(Map<String, Object> operation, String path) {
         var summary = operation.get("summary") instanceof String value ? value.strip() : "";
-        return Set.of("get", "list", "create", "update", "delete").contains(summary.toLowerCase(Locale.ROOT))
+        return GENERIC_SUMMARIES.contains(summary.toLowerCase(Locale.ROOT))
                 ? summary + " " + path : summary;
     }
 

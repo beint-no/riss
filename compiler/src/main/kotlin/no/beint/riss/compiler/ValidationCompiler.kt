@@ -677,207 +677,164 @@ internal class ValidationCompiler(
         symbol: KSAnnotated,
     ): List<Constraint> {
         val result = mutableListOf<Constraint>()
-        val seenKinds = mutableSetOf<String>()
 
         fun first(names: List<String>): KSAnnotation? =
             annotations.firstOrNull { ann -> names.any { ann.matches(it) } }
 
         first(Names.NOT_NULL_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("NotNull")) {
-                result += Constraint.NotNull(constraintMessage(ann, "must not be null"))
-            }
+            result += Constraint.NotNull(constraintMessage(ann, "must not be null"))
         }
 
         first(Names.NOT_BLANK_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("NotBlank")) {
-                requireType(isCharSequence(type), "@NotBlank requires a String or CharSequence", location, symbol)
-                result += Constraint.NotBlank(constraintMessage(ann, "must not be blank"))
-            }
+            requireType(isCharSequence(type), "@NotBlank requires a String or CharSequence", location, symbol)
+            result += Constraint.NotBlank(constraintMessage(ann, "must not be blank"))
         }
 
         first(Names.NOT_EMPTY_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("NotEmpty")) {
-                requireType(
-                    isCharSequence(type) || containerKind(type) != null,
-                    "@NotEmpty requires a String, CharSequence, Collection, Map, or Array",
-                    location,
-                    symbol,
-                )
-                result += Constraint.NotEmpty(constraintMessage(ann, "must not be empty"))
-            }
+            requireType(
+                isCharSequence(type) || containerKind(type) != null,
+                "@NotEmpty requires a String, CharSequence, Collection, Map, or Array",
+                location,
+                symbol,
+            )
+            result += Constraint.NotEmpty(constraintMessage(ann, "must not be empty"))
         }
 
         first(Names.SIZE_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Size")) {
-                requireType(
-                    isCharSequence(type) || containerKind(type) != null,
-                    "@Size requires a String, CharSequence, Collection, Map, or Array",
-                    location,
-                    symbol,
-                )
-                val min = ann.int("min") ?: 0
-                val max = ann.int("max") ?: Int.MAX_VALUE
-                if (min < 0 || max < 0 || min > max) {
-                    diagnostics.error("RISS-VALIDATION", location, "@Size bounds are invalid: min=$min, max=$max", symbol)
-                } else {
-                    result += Constraint.Size(min, max, constraintMessage(ann, "size must be between $min and $max"))
-                }
+            requireType(
+                isCharSequence(type) || containerKind(type) != null,
+                "@Size requires a String, CharSequence, Collection, Map, or Array",
+                location,
+                symbol,
+            )
+            val min = ann.int("min") ?: 0
+            val max = ann.int("max") ?: Int.MAX_VALUE
+            if (min < 0 || max < 0 || min > max) {
+                diagnostics.error("RISS-VALIDATION", location, "@Size bounds are invalid: min=$min, max=$max", symbol)
+            } else {
+                result += Constraint.Size(min, max, constraintMessage(ann, "size must be between $min and $max"))
             }
         }
 
         first(Names.MIN_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Min")) {
-                requireType(isNumeric(type), "@Min requires a numeric type", location, symbol)
-                val value = ann.long("value") ?: 0L
-                result += Constraint.Min(value, constraintMessage(ann, "must be greater than or equal to $value"))
-            }
+            requireType(isNumeric(type), "@Min requires a numeric type", location, symbol)
+            val value = ann.long("value") ?: 0L
+            result += Constraint.Min(value, constraintMessage(ann, "must be greater than or equal to $value"))
         }
 
         first(Names.MAX_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Max")) {
-                requireType(isNumeric(type), "@Max requires a numeric type", location, symbol)
-                val value = ann.long("value") ?: Long.MAX_VALUE
-                result += Constraint.Max(value, constraintMessage(ann, "must be less than or equal to $value"))
-            }
+            requireType(isNumeric(type), "@Max requires a numeric type", location, symbol)
+            val value = ann.long("value") ?: Long.MAX_VALUE
+            result += Constraint.Max(value, constraintMessage(ann, "must be less than or equal to $value"))
         }
 
         first(Names.DECIMAL_MIN_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("DecimalMin")) {
-                requireType(isNumeric(type) || isCharSequence(type), "@DecimalMin requires a numeric or CharSequence type", location, symbol)
-                val raw = ann.string("value")
-                val inclusive = ann.bool("inclusive") ?: true
-                if (raw == null || !isValidBigDecimal(raw)) {
-                    diagnostics.error("RISS-VALIDATION", location, "@DecimalMin value '$raw' is not a valid decimal number", symbol)
-                } else {
-                    val defaultMsg = if (inclusive) "must be greater than or equal to $raw" else "must be greater than $raw"
-                    result += Constraint.DecimalMin(raw, inclusive, constraintMessage(ann, defaultMsg))
-                }
+            requireType(isNumeric(type) || isCharSequence(type), "@DecimalMin requires a numeric or CharSequence type", location, symbol)
+            val raw = ann.string("value")
+            val inclusive = ann.bool("inclusive") ?: true
+            if (raw == null || !isValidBigDecimal(raw)) {
+                diagnostics.error("RISS-VALIDATION", location, "@DecimalMin value '$raw' is not a valid decimal number", symbol)
+            } else {
+                val defaultMsg = if (inclusive) "must be greater than or equal to $raw" else "must be greater than $raw"
+                result += Constraint.DecimalMin(raw, inclusive, constraintMessage(ann, defaultMsg))
             }
         }
 
         first(Names.DECIMAL_MAX_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("DecimalMax")) {
-                requireType(isNumeric(type) || isCharSequence(type), "@DecimalMax requires a numeric or CharSequence type", location, symbol)
-                val raw = ann.string("value")
-                val inclusive = ann.bool("inclusive") ?: true
-                if (raw == null || !isValidBigDecimal(raw)) {
-                    diagnostics.error("RISS-VALIDATION", location, "@DecimalMax value '$raw' is not a valid decimal number", symbol)
-                } else {
-                    val defaultMsg = if (inclusive) "must be less than or equal to $raw" else "must be less than $raw"
-                    result += Constraint.DecimalMax(raw, inclusive, constraintMessage(ann, defaultMsg))
-                }
+            requireType(isNumeric(type) || isCharSequence(type), "@DecimalMax requires a numeric or CharSequence type", location, symbol)
+            val raw = ann.string("value")
+            val inclusive = ann.bool("inclusive") ?: true
+            if (raw == null || !isValidBigDecimal(raw)) {
+                diagnostics.error("RISS-VALIDATION", location, "@DecimalMax value '$raw' is not a valid decimal number", symbol)
+            } else {
+                val defaultMsg = if (inclusive) "must be less than or equal to $raw" else "must be less than $raw"
+                result += Constraint.DecimalMax(raw, inclusive, constraintMessage(ann, defaultMsg))
             }
         }
 
         first(Names.POSITIVE_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Positive")) {
-                requireType(isNumeric(type), "@Positive requires a numeric type", location, symbol)
-                result += Constraint.Positive(constraintMessage(ann, "must be greater than 0"))
-            }
+            requireType(isNumeric(type), "@Positive requires a numeric type", location, symbol)
+            result += Constraint.Positive(constraintMessage(ann, "must be greater than 0"))
         }
 
         first(Names.POSITIVE_OR_ZERO_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("PositiveOrZero")) {
-                requireType(isNumeric(type), "@PositiveOrZero requires a numeric type", location, symbol)
-                result += Constraint.PositiveOrZero(constraintMessage(ann, "must be greater than or equal to 0"))
-            }
+            requireType(isNumeric(type), "@PositiveOrZero requires a numeric type", location, symbol)
+            result += Constraint.PositiveOrZero(constraintMessage(ann, "must be greater than or equal to 0"))
         }
 
         first(Names.NEGATIVE_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Negative")) {
-                requireType(isNumeric(type), "@Negative requires a numeric type", location, symbol)
-                result += Constraint.Negative(constraintMessage(ann, "must be less than 0"))
-            }
+            requireType(isNumeric(type), "@Negative requires a numeric type", location, symbol)
+            result += Constraint.Negative(constraintMessage(ann, "must be less than 0"))
         }
 
         first(Names.NEGATIVE_OR_ZERO_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("NegativeOrZero")) {
-                requireType(isNumeric(type), "@NegativeOrZero requires a numeric type", location, symbol)
-                result += Constraint.NegativeOrZero(constraintMessage(ann, "must be less than or equal to 0"))
-            }
+            requireType(isNumeric(type), "@NegativeOrZero requires a numeric type", location, symbol)
+            result += Constraint.NegativeOrZero(constraintMessage(ann, "must be less than or equal to 0"))
         }
 
         first(Names.DIGITS_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Digits")) {
-                requireType(isNumeric(type) || isCharSequence(type), "@Digits requires a numeric or CharSequence type", location, symbol)
-                val integer = ann.int("integer") ?: -1
-                val fraction = ann.int("fraction") ?: -1
-                if (integer < 0 || fraction < 0) {
-                    diagnostics.error("RISS-VALIDATION", location, "@Digits bounds must be non-negative: integer=$integer, fraction=$fraction", symbol)
-                } else {
-                    result += Constraint.Digits(
-                        integer,
-                        fraction,
-                        constraintMessage(ann, "numeric value out of bounds (<$integer digits>.<$fraction digits> expected)"),
-                    )
-                }
+            requireType(isNumeric(type) || isCharSequence(type), "@Digits requires a numeric or CharSequence type", location, symbol)
+            val integer = ann.int("integer") ?: -1
+            val fraction = ann.int("fraction") ?: -1
+            if (integer < 0 || fraction < 0) {
+                diagnostics.error("RISS-VALIDATION", location, "@Digits bounds must be non-negative: integer=$integer, fraction=$fraction", symbol)
+            } else {
+                result += Constraint.Digits(
+                    integer,
+                    fraction,
+                    constraintMessage(ann, "numeric value out of bounds (<$integer digits>.<$fraction digits> expected)"),
+                )
             }
         }
 
         first(Names.PATTERN_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Pattern")) {
-                requireType(isCharSequence(type), "@Pattern requires a String or CharSequence", location, symbol)
-                val regexp = ann.string("regexp")
-                if (regexp == null) {
-                    diagnostics.error("RISS-VALIDATION", location, "@Pattern requires a non-blank regexp", symbol)
-                } else {
-                    try {
-                        java.util.regex.Pattern.compile(regexp)
-                        result += Constraint.Pattern(regexp, constraintMessage(ann, "must match \"$regexp\""))
-                    } catch (ex: PatternSyntaxException) {
-                        diagnostics.error("RISS-VALIDATION", location, "@Pattern has invalid regex '$regexp': ${ex.description}", symbol)
-                    }
+            requireType(isCharSequence(type), "@Pattern requires a String or CharSequence", location, symbol)
+            val regexp = ann.string("regexp")
+            if (regexp == null) {
+                diagnostics.error("RISS-VALIDATION", location, "@Pattern requires a non-blank regexp", symbol)
+            } else {
+                try {
+                    java.util.regex.Pattern.compile(regexp)
+                    result += Constraint.Pattern(regexp, constraintMessage(ann, "must match \"$regexp\""))
+                } catch (ex: PatternSyntaxException) {
+                    diagnostics.error("RISS-VALIDATION", location, "@Pattern has invalid regex '$regexp': ${ex.description}", symbol)
                 }
             }
         }
 
         first(Names.EMAIL_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Email")) {
-                requireType(isCharSequence(type), "@Email requires a String or CharSequence", location, symbol)
-                result += Constraint.Email(constraintMessage(ann, "must be a well-formed email address"))
-            }
+            requireType(isCharSequence(type), "@Email requires a String or CharSequence", location, symbol)
+            result += Constraint.Email(constraintMessage(ann, "must be a well-formed email address"))
         }
 
         first(Names.PAST_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Past")) {
-                requireType(isTemporal(type), "@Past requires a date/time type", location, symbol)
-                result += Constraint.Past(constraintMessage(ann, "must be a past date"))
-            }
+            requireType(isTemporal(type), "@Past requires a date/time type", location, symbol)
+            result += Constraint.Past(constraintMessage(ann, "must be a past date"))
         }
 
         first(Names.PAST_OR_PRESENT_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("PastOrPresent")) {
-                requireType(isTemporal(type), "@PastOrPresent requires a date/time type", location, symbol)
-                result += Constraint.PastOrPresent(constraintMessage(ann, "must be a date in the past or in the present"))
-            }
+            requireType(isTemporal(type), "@PastOrPresent requires a date/time type", location, symbol)
+            result += Constraint.PastOrPresent(constraintMessage(ann, "must be a date in the past or in the present"))
         }
 
         first(Names.FUTURE_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("Future")) {
-                requireType(isTemporal(type), "@Future requires a date/time type", location, symbol)
-                result += Constraint.Future(constraintMessage(ann, "must be a future date"))
-            }
+            requireType(isTemporal(type), "@Future requires a date/time type", location, symbol)
+            result += Constraint.Future(constraintMessage(ann, "must be a future date"))
         }
 
         first(Names.FUTURE_OR_PRESENT_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("FutureOrPresent")) {
-                requireType(isTemporal(type), "@FutureOrPresent requires a date/time type", location, symbol)
-                result += Constraint.FutureOrPresent(constraintMessage(ann, "must be a date in the present or in the future"))
-            }
+            requireType(isTemporal(type), "@FutureOrPresent requires a date/time type", location, symbol)
+            result += Constraint.FutureOrPresent(constraintMessage(ann, "must be a date in the present or in the future"))
         }
 
         first(Names.ASSERT_TRUE_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("AssertTrue")) {
-                requireType(isBoolean(type), "@AssertTrue requires a Boolean type", location, symbol)
-                result += Constraint.AssertTrue(constraintMessage(ann, "must be true"))
-            }
+            requireType(isBoolean(type), "@AssertTrue requires a Boolean type", location, symbol)
+            result += Constraint.AssertTrue(constraintMessage(ann, "must be true"))
         }
 
         first(Names.ASSERT_FALSE_ANNOTATIONS)?.let { ann ->
-            if (seenKinds.add("AssertFalse")) {
-                requireType(isBoolean(type), "@AssertFalse requires a Boolean type", location, symbol)
-                result += Constraint.AssertFalse(constraintMessage(ann, "must be false"))
-            }
+            requireType(isBoolean(type), "@AssertFalse requires a Boolean type", location, symbol)
+            result += Constraint.AssertFalse(constraintMessage(ann, "must be false"))
         }
 
         return result
@@ -896,7 +853,7 @@ internal class ValidationCompiler(
     }
 
     private fun resolveParameterFieldName(param: KSValueParameter): String {
-        for (binding in listOf(Names.PATH_VARIABLE, Names.REQUEST_PARAM, Names.REQUEST_HEADER, Names.REQUEST_PART)) {
+        for (binding in PARAMETER_BINDING_ANNOTATIONS) {
             val ann = param.annotation(binding) ?: continue
             val explicit = ann.string("name") ?: ann.string("value")
             if (explicit != null) return explicit
@@ -1025,6 +982,12 @@ internal class ValidationCompiler(
     }
 
     private companion object {
+        val PARAMETER_BINDING_ANNOTATIONS = listOf(
+            Names.PATH_VARIABLE,
+            Names.REQUEST_PARAM,
+            Names.REQUEST_HEADER,
+            Names.REQUEST_PART,
+        )
         val CHAR_SEQUENCE_TYPES = setOf(
             "kotlin.String",
             "kotlin.CharSequence",
